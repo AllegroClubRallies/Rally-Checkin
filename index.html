@@ -89,7 +89,7 @@ details.card[open] summary::after{content:"-"}
 
 <main>
   <header>
-    <h1>Rally Check-In <span id="appVer" style="font-size:.62em;font-weight:600;letter-spacing:.02em;opacity:.75">(V13)</span></h1>   <!-- V10 (112926): version shown on screen; change this and CACHE in sw.js together. V11: smaller -->
+    <h1>Rally Check-In <span id="appVer" style="font-size:.62em;font-weight:600;letter-spacing:.02em;opacity:.75">(V15)</span></h1>   <!-- V10 (112926): version shown on screen; change this and CACHE in sw.js together. V11: smaller -->
     <div class="counts" aria-live="polite"><span>Arrived <b id="cArr">0</b></span><span>Parked <b id="cPark">0</b></span><span>Expected <b id="cExp">0</b></span></div>
   </header>
 
@@ -10246,6 +10246,8 @@ const ATTENDING = {A:1, TOC:1, V:1, AW:1};   // accepted into the rally: A = Acc
 // V11 (112926): version label smaller; bottom section renamed "Select Accepted Owners List and Export Updated Owners Data"
 // V12 (112926): the owner card always ends with Done (clears the search, shows Saved... Ready for the next owner), whether the owner came from a QR scan, club number or name search - no more Back to results
 // V13 (112926): tablet roles - Frontgate (stamp arrival, no site box) vs Parking Leader (site box at once; saving a site records an arrival marked Parking when this tablet has none). Role and tablet name come from the loaded file name; export named "<Tablet> CheckIns YYYYMMDD HHMM.csv" with an Arrival Source column.
+// V14 (112926): no check-in buttons until a role is chosen (red Role box); Parking arrival line reads "Recorded at Frontgate"
+// V15 (112926): file names without the V before the date ("Frontgate 010227 1103.csv") also give a clean tablet name
 const STATUS_TEXT = {W:"Waitlisted", C:"Cancelled", Z:"Zero Pay (not paid)"};   // not accepted: shown as a warning at the gate
 
 const $ = id => document.getElementById(id);
@@ -10297,10 +10299,10 @@ function setChk(club, patch){
 //   "Frontgate V112926 1103.csv" -> Frontgate,  "Bob Smith V112926 1103.csv" -> Parking Leader "Bob Smith".
 // Any other file name asks once for the role (the Role box turns red).
 let ROLE = sget("rc_role") || "";
-function setRole(r){ ROLE = r || ""; sset("rc_role", ROLE); $("roleSel").value = ROLE; $("roleSel").classList.toggle("need", !ROLE && LABEL !== SAMPLE_LABEL); refresh(); }
+function setRole(r){ ROLE = r || ""; sset("rc_role", ROLE); $("roleSel").value = ROLE; $("roleSel").classList.toggle("need", !ROLE); refresh(); }
 function roleFromFile(fname){
   let base = String(fname||"").replace(/\.[^.]*$/,"").replace(/\s*\(\d+\)\s*$/,"").trim();
-  const ver = /\s+V\d{6}(\s+\d{4})?$/i;
+  const ver = /\s+V?\d{6}(\s+\d{4})?$/i;   // V15: the V before the date is optional ("Frontgate 010227 1103")
   const fromStep6 = ver.test(base);
   base = base.replace(ver,"").trim();
   if(/^front\s*gate/i.test(base)) return {role:"frontgate", name:base};
@@ -10385,14 +10387,16 @@ function showRecord(){
   if(!ATTENDING[o.status]) h += '<div class="msg bad">Status is '+esc(STATUS_TEXT[o.status]||o.status||"unknown")+'. This owner may not be registered for the rally. Check with the Rally Admin before checking in.</div>';
   if(o.special) h += '<div class="msg bad">'+esc(o.special)+'</div>';
   h += '<p class="prompt">Check the name above against the label in the coach window, or ask the owner.</p>';
-  const arrTxt = e.arrivedAt ? fmtDate(new Date(e.arrivedAt))+' at '+fmtTime(new Date(e.arrivedAt)) : (e.arrivedText || (ROLE==="parking" ? "Recorded at the gate" : "Not arrived yet"));
+  const arrTxt = e.arrivedAt ? fmtDate(new Date(e.arrivedAt))+' at '+fmtTime(new Date(e.arrivedAt)) : (e.arrivedText || (ROLE==="parking" ? "Recorded at Frontgate" : "Not arrived yet"));
   h += '<div class="step '+(e.arrived?'done':'')+'"><div><b>1. Arrival</b><span class="val">'+esc(arrTxt)+'</span></div></div>';
   h += '<div class="step '+(e.site?'done':'')+'"><div><b>2. Site number</b><span class="val">'+(e.site?esc(e.site):(ROLE==="frontgate"?'Assigned by the parking team':'Not assigned yet'))+'</span></div></div>';
-  if(ROLE==="frontgate"){   // V13: Frontgate stamps the arrival only
+  if(!ROLE){   // V14: no check-ins until the tablet's role is chosen
+    h += '<div class="msg bad">Choose this tablet\'s role first: tap the red <b>Role</b> box at the top and pick <b>Frontgate</b> or <b>Parking Leader</b>.</div>';
+  }
+  else if(ROLE==="frontgate"){   // V13: Frontgate stamps the arrival only
     if(!e.arrived) h += '<button id="stamp" type="button">Name matches: stamp arrival now</button>';
     else h += '<div class="msg ok">'+(e.site ? 'Already parked at site '+esc(e.site)+'.' : 'Arrival recorded. Send the owner to the parking team.')+'</div>';
   }
-  else if(ROLE!=="parking" && !e.arrived) h += '<button id="stamp" type="button">Name matches: stamp arrival now</button>';
   else if(!e.site){
     h += '<form class="row" id="siteForm"><input id="siteNum" type="text" inputmode="numeric" placeholder="Site number" autocomplete="off" aria-label="Site number"><button type="submit">Save site</button></form>';
     if(o.preSite) h += '<button class="ghost" id="usePre" type="button">Use pre-assigned site '+esc(o.preSite)+'</button>';
@@ -10404,8 +10408,8 @@ function showRecord(){
   }
   let tools = '';
   tools += '<button class="ghost" id="back" type="button">Done</button>';   // V12: always Done, however the owner was found (scan, club # or name)
-  if(e.arrivedAt && !e.site && ROLE!=="parking") tools += '<button class="ghost" id="undoArr" type="button">Undo arrival</button>';
-  if(e.localSite && ROLE!=="frontgate") tools += '<button class="ghost" id="undoSite" type="button">Clear site</button>';
+  if(e.arrivedAt && !e.site && ROLE==="frontgate") tools += '<button class="ghost" id="undoArr" type="button">Undo arrival</button>';
+  if(e.localSite && ROLE==="parking") tools += '<button class="ghost" id="undoSite" type="button">Clear site</button>';
   h += '<div class="row">'+tools+'</div>';
   box.innerHTML = h; box.hidden = false;
   const st = $("stamp"); if(st) st.onclick = ()=>{ st.disabled = true; setChk(current,{arrivedAt:nowStamp(), arrSrc:(ROLE==="frontgate"?"Frontgate":"Tablet"), tablet:$("tabletName").value.trim()}); };
@@ -10623,7 +10627,7 @@ document.addEventListener("visibilitychange",()=>{ if(document.hidden&&scanning)
 // ---------- start ----------
 $("tabletName").value = sget("rc_tablet") || "";
 $("tabletName").addEventListener("change", ()=> sset("rc_tablet", $("tabletName").value.trim()));
-$("roleSel").value = ROLE; $("roleSel").classList.toggle("need", !ROLE && LABEL !== SAMPLE_LABEL);
+$("roleSel").value = ROLE; $("roleSel").classList.toggle("need", !ROLE);
 $("roleSel").addEventListener("change", ()=> setRole($("roleSel").value));
 loadStoredList();
 $("saveWarn").hidden = canSave;
