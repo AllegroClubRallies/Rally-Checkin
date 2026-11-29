@@ -87,7 +87,7 @@ details.card[open] summary::after{content:"-"}
 
 <main>
   <header>
-    <h1>Rally Check-In <span id="appVer">(V10)</span></h1>   <!-- V10 (112926): version shown on screen; change this and CACHE in sw.js together -->
+    <h1>Rally Check-In <span id="appVer" style="font-size:.62em;font-weight:600;letter-spacing:.02em;opacity:.75">(V12)</span></h1>   <!-- V10 (112926): version shown on screen; change this and CACHE in sw.js together. V11: smaller -->
     <div class="counts" aria-live="polite"><span>Arrived <b id="cArr">0</b></span><span>Parked <b id="cPark">0</b></span><span>Expected <b id="cExp">0</b></span></div>
   </header>
 
@@ -111,7 +111,7 @@ details.card[open] summary::after{content:"-"}
   <section class="card" id="result" hidden></section>
 
   <details class="card" id="admin">
-    <summary>Owner list and export</summary>
+    <summary>Select Accepted Owners List and Export Updated Owners Data</summary>
     <p class="sm">Owner list file: the Arrival List CSV made by the Export Arrival List button (copy the .csv itself onto this tablet; an .xlsx will not load), then pick it here. Only the columns this app needs are kept. Phone numbers, shirt sizes and other columns are ignored and not stored.</p>
     <div class="row">
       <label class="ghost" style="position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center;border:2px solid var(--line);border-radius:8px;min-height:44px;padding:10px 16px;font-weight:600;font-size:.95rem;cursor:pointer;text-align:center">
@@ -10240,6 +10240,8 @@ const ATTENDING = {A:1, TOC:1, V:1, AW:1};   // accepted into the rally: A = Acc
 // V8 (112626): Load owner list button - the file picker now covers the whole button so iPad/iPhone Safari opens it; help text updated
 // V9 (112626): scanner - if the browser's built-in QR detector errors (seen after Android/Chrome updates), it switches to the app's own reader instead of silently never scanning
 // V10 (112926): app version shown after the title, e.g. RALLY CHECK-IN (V10), so each tablet's version can be checked at a glance
+// V11 (112926): version label smaller; bottom section renamed "Select Accepted Owners List and Export Updated Owners Data"
+// V12 (112926): the owner card always ends with Done (clears the search, shows Saved... Ready for the next owner), whether the owner came from a QR scan, club number or name search - no more Back to results
 const STATUS_TEXT = {W:"Waitlisted", C:"Cancelled", Z:"Zero Pay (not paid)"};   // not accepted: shown as a warning at the gate
 
 const $ = id => document.getElementById(id);
@@ -10374,8 +10376,7 @@ function showRecord(){
     h += '<form class="row" id="moveForm" hidden><input id="moveNum" type="text" inputmode="numeric" placeholder="New site number" autocomplete="off" aria-label="New site number"><button type="submit">Save new site</button><button class="ghost" id="moveCancel" type="button">Cancel</button></form>';
   }
   let tools = '';
-  if(canBack) tools += '<button class="ghost" id="back" type="button">Back to results</button>';
-  else tools += '<button class="ghost" id="back" type="button">Done</button>';
+  tools += '<button class="ghost" id="back" type="button">Done</button>';   // V12: always Done, however the owner was found (scan, club # or name)
   if(e.arrivedAt && !e.site) tools += '<button class="ghost" id="undoArr" type="button">Undo arrival</button>';
   if(e.localSite) tools += '<button class="ghost" id="undoSite" type="button">Clear site</button>';
   h += '<div class="row">'+tools+'</div>';
@@ -10383,7 +10384,7 @@ function showRecord(){
   const st = $("stamp"); if(st) st.onclick = ()=>{ st.disabled = true; setChk(current,{arrivedAt:new Date().toISOString(), tablet:$("tabletName").value.trim()}); };
   const sf = $("siteForm"); if(sf) sf.onsubmit = ev=>{ ev.preventDefault(); const v=$("siteNum").value.trim(); if(v) guardSite(v, ()=>setChk(current,{site:v})); };
   const up = $("usePre"); if(up) up.onclick = ()=> guardSite(o.preSite, ()=>setChk(current,{site:o.preSite}));
-  $("back").onclick = ()=>{ const nm = names(BYCLUB[current]), fin = !canBack; current = null; if(fin){ $("q").value = ""; doneMsg(nm); } refresh(); };
+  $("back").onclick = ()=>{ const nm = names(BYCLUB[current]); current = null; $("q").value = ""; doneMsg(nm); refresh(); };
   const mb = $("moveBtn"); if(mb){
     mb.onclick = ()=>{ mb.hidden = true; $("moveForm").hidden = false; $("moveNum").focus(); };
     $("moveCancel").onclick = ()=>{ $("moveForm").hidden = true; mb.hidden = false; };
