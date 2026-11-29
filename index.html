@@ -87,7 +87,7 @@ details.card[open] summary::after{content:"-"}
 
 <main>
   <header>
-    <h1>Rally Check-In</h1>
+    <h1>Rally Check-In <span id="appVer">(V10)</span></h1>   <!-- V10 (112926): version shown on screen; change this and CACHE in sw.js together -->
     <div class="counts" aria-live="polite"><span>Arrived <b id="cArr">0</b></span><span>Parked <b id="cPark">0</b></span><span>Expected <b id="cExp">0</b></span></div>
   </header>
 
@@ -10239,6 +10239,7 @@ const ATTENDING = {A:1, TOC:1, V:1, AW:1};   // accepted into the rally: A = Acc
 // V7 (112526): warns when a site number is already held by another owner with no Departure Date
 // V8 (112626): Load owner list button - the file picker now covers the whole button so iPad/iPhone Safari opens it; help text updated
 // V9 (112626): scanner - if the browser's built-in QR detector errors (seen after Android/Chrome updates), it switches to the app's own reader instead of silently never scanning
+// V10 (112926): app version shown after the title, e.g. RALLY CHECK-IN (V10), so each tablet's version can be checked at a glance
 const STATUS_TEXT = {W:"Waitlisted", C:"Cancelled", Z:"Zero Pay (not paid)"};   // not accepted: shown as a warning at the gate
 
 const $ = id => document.getElementById(id);
