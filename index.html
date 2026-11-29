@@ -36,6 +36,8 @@ header h1{font-size:1.05rem;font-weight:800;letter-spacing:.06em;text-transform:
 .lookup label{width:100%;font-size:.8rem;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
 input[type=text]{flex:1 1 160px;min-width:0;font:inherit;font-size:1.25rem;height:56px;padding:0 14px;border:2px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);font-variant-numeric:tabular-nums}
 .meta input[type=text]{height:40px;font-size:.95rem}
+.meta select{height:40px;font-size:.95rem;flex:0 1 180px;min-width:0}
+.meta select.need{outline:3px solid var(--red);outline-offset:1px}
 input:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid var(--red);outline-offset:2px}
 button{font:inherit;font-weight:800;font-size:1.1rem;padding:14px 20px;border-radius:8px;border:2px solid var(--red);background:var(--red);color:var(--red-ink);cursor:pointer;min-height:52px}
 button.ghost{background:transparent;color:var(--ink);border-color:var(--line);font-weight:600;font-size:.95rem;min-height:44px;padding:10px 16px}
@@ -87,7 +89,7 @@ details.card[open] summary::after{content:"-"}
 
 <main>
   <header>
-    <h1>Rally Check-In <span id="appVer" style="font-size:.62em;font-weight:600;letter-spacing:.02em;opacity:.75">(V12)</span></h1>   <!-- V10 (112926): version shown on screen; change this and CACHE in sw.js together. V11: smaller -->
+    <h1>Rally Check-In <span id="appVer" style="font-size:.62em;font-weight:600;letter-spacing:.02em;opacity:.75">(V13)</span></h1>   <!-- V10 (112926): version shown on screen; change this and CACHE in sw.js together. V11: smaller -->
     <div class="counts" aria-live="polite"><span>Arrived <b id="cArr">0</b></span><span>Parked <b id="cPark">0</b></span><span>Expected <b id="cExp">0</b></span></div>
   </header>
 
@@ -95,7 +97,8 @@ details.card[open] summary::after{content:"-"}
 
   <div class="meta">
     <span class="grow">Owner list: <b id="listLabel"></b></span>
-    <input id="tabletName" type="text" placeholder="Tablet name (e.g. Frontgate 1)" autocomplete="off" aria-label="Tablet name">
+    <select id="roleSel" aria-label="Tablet role"><option value="">Role: choose...</option><option value="frontgate">Frontgate</option><option value="parking">Parking Leader</option></select>
+    <input id="tabletName" type="text" placeholder="Tablet name (set from the owner list)" autocomplete="off" aria-label="Tablet name">
   </div>
 
   <button class="scanbtn" id="scanBtn" type="button">Scan label</button>
@@ -10242,6 +10245,7 @@ const ATTENDING = {A:1, TOC:1, V:1, AW:1};   // accepted into the rally: A = Acc
 // V10 (112926): app version shown after the title, e.g. RALLY CHECK-IN (V10), so each tablet's version can be checked at a glance
 // V11 (112926): version label smaller; bottom section renamed "Select Accepted Owners List and Export Updated Owners Data"
 // V12 (112926): the owner card always ends with Done (clears the search, shows Saved... Ready for the next owner), whether the owner came from a QR scan, club number or name search - no more Back to results
+// V13 (112926): tablet roles - Frontgate (stamp arrival, no site box) vs Parking Leader (site box at once; saving a site records an arrival marked Parking when this tablet has none). Role and tablet name come from the loaded file name; export named "<Tablet> CheckIns YYYYMMDD HHMM.csv" with an Arrival Source column.
 const STATUS_TEXT = {W:"Waitlisted", C:"Cancelled", Z:"Zero Pay (not paid)"};   // not accepted: shown as a warning at the gate
 
 const $ = id => document.getElementById(id);
@@ -10285,6 +10289,25 @@ function setChk(club, patch){
   if(Object.keys(cur).length) CHK[club] = cur; else delete CHK[club];
   saveChk(); refresh();
 }
+
+// ---------- V13 (112926): tablet role ----------
+// Frontgate tablets stamp arrivals only (no site box). Parking Leader tablets go straight
+// to the site box; saving a site records an arrival (source "Parking") when this tablet has none.
+// The role and tablet name come from the owner-list file name Step 6 writes:
+//   "Frontgate V112926 1103.csv" -> Frontgate,  "Bob Smith V112926 1103.csv" -> Parking Leader "Bob Smith".
+// Any other file name asks once for the role (the Role box turns red).
+let ROLE = sget("rc_role") || "";
+function setRole(r){ ROLE = r || ""; sset("rc_role", ROLE); $("roleSel").value = ROLE; $("roleSel").classList.toggle("need", !ROLE && LABEL !== SAMPLE_LABEL); refresh(); }
+function roleFromFile(fname){
+  let base = String(fname||"").replace(/\.[^.]*$/,"").replace(/\s*\(\d+\)\s*$/,"").trim();
+  const ver = /\s+V\d{6}(\s+\d{4})?$/i;
+  const fromStep6 = ver.test(base);
+  base = base.replace(ver,"").trim();
+  if(/^front\s*gate/i.test(base)) return {role:"frontgate", name:base};
+  if(fromStep6 && base) return {role:"parking", name:base};
+  return {role:"", name:""};
+}
+function nowStamp(){ return new Date().toISOString(); }
 
 // ---------- names, search ----------
 function names(o){
@@ -10362,10 +10385,14 @@ function showRecord(){
   if(!ATTENDING[o.status]) h += '<div class="msg bad">Status is '+esc(STATUS_TEXT[o.status]||o.status||"unknown")+'. This owner may not be registered for the rally. Check with the Rally Admin before checking in.</div>';
   if(o.special) h += '<div class="msg bad">'+esc(o.special)+'</div>';
   h += '<p class="prompt">Check the name above against the label in the coach window, or ask the owner.</p>';
-  const arrTxt = e.arrivedAt ? fmtDate(new Date(e.arrivedAt))+' at '+fmtTime(new Date(e.arrivedAt)) : (e.arrivedText || "Not arrived yet");
+  const arrTxt = e.arrivedAt ? fmtDate(new Date(e.arrivedAt))+' at '+fmtTime(new Date(e.arrivedAt)) : (e.arrivedText || (ROLE==="parking" ? "Recorded at the gate" : "Not arrived yet"));
   h += '<div class="step '+(e.arrived?'done':'')+'"><div><b>1. Arrival</b><span class="val">'+esc(arrTxt)+'</span></div></div>';
-  h += '<div class="step '+(e.site?'done':'')+'"><div><b>2. Site number</b><span class="val">'+(e.site?esc(e.site):'Not assigned yet')+'</span></div></div>';
-  if(!e.arrived) h += '<button id="stamp" type="button">Name matches: stamp arrival now</button>';
+  h += '<div class="step '+(e.site?'done':'')+'"><div><b>2. Site number</b><span class="val">'+(e.site?esc(e.site):(ROLE==="frontgate"?'Assigned by the parking team':'Not assigned yet'))+'</span></div></div>';
+  if(ROLE==="frontgate"){   // V13: Frontgate stamps the arrival only
+    if(!e.arrived) h += '<button id="stamp" type="button">Name matches: stamp arrival now</button>';
+    else h += '<div class="msg ok">'+(e.site ? 'Already parked at site '+esc(e.site)+'.' : 'Arrival recorded. Send the owner to the parking team.')+'</div>';
+  }
+  else if(ROLE!=="parking" && !e.arrived) h += '<button id="stamp" type="button">Name matches: stamp arrival now</button>';
   else if(!e.site){
     h += '<form class="row" id="siteForm"><input id="siteNum" type="text" inputmode="numeric" placeholder="Site number" autocomplete="off" aria-label="Site number"><button type="submit">Save site</button></form>';
     if(o.preSite) h += '<button class="ghost" id="usePre" type="button">Use pre-assigned site '+esc(o.preSite)+'</button>';
@@ -10377,13 +10404,15 @@ function showRecord(){
   }
   let tools = '';
   tools += '<button class="ghost" id="back" type="button">Done</button>';   // V12: always Done, however the owner was found (scan, club # or name)
-  if(e.arrivedAt && !e.site) tools += '<button class="ghost" id="undoArr" type="button">Undo arrival</button>';
-  if(e.localSite) tools += '<button class="ghost" id="undoSite" type="button">Clear site</button>';
+  if(e.arrivedAt && !e.site && ROLE!=="parking") tools += '<button class="ghost" id="undoArr" type="button">Undo arrival</button>';
+  if(e.localSite && ROLE!=="frontgate") tools += '<button class="ghost" id="undoSite" type="button">Clear site</button>';
   h += '<div class="row">'+tools+'</div>';
   box.innerHTML = h; box.hidden = false;
-  const st = $("stamp"); if(st) st.onclick = ()=>{ st.disabled = true; setChk(current,{arrivedAt:new Date().toISOString(), tablet:$("tabletName").value.trim()}); };
-  const sf = $("siteForm"); if(sf) sf.onsubmit = ev=>{ ev.preventDefault(); const v=$("siteNum").value.trim(); if(v) guardSite(v, ()=>setChk(current,{site:v})); };
-  const up = $("usePre"); if(up) up.onclick = ()=> guardSite(o.preSite, ()=>setChk(current,{site:o.preSite}));
+  const st = $("stamp"); if(st) st.onclick = ()=>{ st.disabled = true; setChk(current,{arrivedAt:nowStamp(), arrSrc:(ROLE==="frontgate"?"Frontgate":"Tablet"), tablet:$("tabletName").value.trim()}); };
+  // V13: on a Parking Leader tablet, saving a site also records the arrival if this tablet has none
+  const sitePatch = v=>{ const pt = {site:v}; if(ROLE==="parking" && !eff(o).arrived){ pt.arrivedAt = nowStamp(); pt.arrSrc = "Parking"; pt.tablet = $("tabletName").value.trim(); } return pt; };
+  const sf = $("siteForm"); if(sf) sf.onsubmit = ev=>{ ev.preventDefault(); const v=$("siteNum").value.trim(); if(v) guardSite(v, ()=>setChk(current,sitePatch(v))); };
+  const up = $("usePre"); if(up) up.onclick = ()=> guardSite(o.preSite, ()=>setChk(current,sitePatch(o.preSite)));
   $("back").onclick = ()=>{ const nm = names(BYCLUB[current]); current = null; $("q").value = ""; doneMsg(nm); refresh(); };
   const mb = $("moveBtn"); if(mb){
     mb.onclick = ()=>{ mb.hidden = true; $("moveForm").hidden = false; $("moveNum").focus(); };
@@ -10394,7 +10423,7 @@ function showRecord(){
       guardSite(v, ()=>setChk(current,{site:v, prevSite:old, movedAt:new Date().toISOString(), moves:(lc.moves||0)+1})); };
   }
   const ua = $("undoArr"); if(ua) ua.onclick = ()=> setChk(current,{arrivedAt:null});
-  const us = $("undoSite"); if(us) us.onclick = ()=> setChk(current,{site:null});
+  const us = $("undoSite"); if(us) us.onclick = ()=>{ const lc = CHK[current]||{}; setChk(current, lc.arrSrc==="Parking" ? {site:null, arrivedAt:null, arrSrc:null, tablet:null} : {site:null}); };
 }
 function doneMsg(nm){
   let d = $("doneMsg");
@@ -10497,7 +10526,10 @@ $("file").addEventListener("change", ev=>{
   rd.onload = ()=>{
     try{
       const r = importCSV(String(rd.result), f.name, f.lastModified);
-      flash("loadMsg","Loaded "+r.n+" owners from "+f.name+(r.dup?". "+r.dup+" duplicate club numbers ignored":"")+(r.skipped?". "+r.skipped+" rows skipped for missing club number or name":"")+".","ok");
+      const rf = roleFromFile(f.name);   // V13
+      if(rf.name){ $("tabletName").value = rf.name; sset("rc_tablet", rf.name); }
+      setRole(rf.role);
+      flash("loadMsg","Loaded "+r.n+" owners from "+f.name+(r.dup?". "+r.dup+" duplicate club numbers ignored":"")+(r.skipped?". "+r.skipped+" rows skipped for missing club number or name":"")+". "+(ROLE==="frontgate"?"This tablet is set up as Frontgate.":ROLE==="parking"?"This tablet is set up as Parking Leader "+$("tabletName").value+".":"Choose this tablet's role in the red Role box at the top."),"ok");
     }catch(e){ flash("loadMsg", e.message, "bad"); }
     ev.target.value = "";
   };
@@ -10510,13 +10542,13 @@ $("sampleBtn").onclick = ()=>{ sset("rc_list",""); mem.rc_list=null; try{localSt
 function csvCell(v){ v = String(v==null?"":v); return /[",\n\r]/.test(v) ? '"'+v.replace(/"/g,'""')+'"' : v; }
 const p2 = n => String(n).padStart(2,"0");
 function buildExport(){
-  const head = ["Club Number","M1 First Name","M1 Last Name","M2 First Name","M2 Last Name","Date Arrived","Arrival Time","Site#","Tablet","Owner List","Previous Site","Moved At","Move Count"];
+  const head = ["Club Number","M1 First Name","M1 Last Name","M2 First Name","M2 Last Name","Date Arrived","Arrival Time","Site#","Tablet","Owner List","Previous Site","Moved At","Move Count","Arrival Source"];
   const lines = [head.map(csvCell).join(",")];
   OWNERS.forEach(o=>{
     const l = CHK[o.club]; if(!l) return;
     let d = o.baseDate||"", t = o.baseTime||"";
     if(l.arrivedAt){ const x = new Date(l.arrivedAt); d = x.getFullYear()+"-"+p2(x.getMonth()+1)+"-"+p2(x.getDate()); t = p2(x.getHours())+":"+p2(x.getMinutes()); }
-    lines.push([o.club,o.m1,o.l1,o.m2,o.l2,d,t,l.site||"",l.tablet||$("tabletName").value.trim(),LABEL,l.prevSite||"",l.movedAt?(new Date(l.movedAt).getFullYear()+"-"+p2(new Date(l.movedAt).getMonth()+1)+"-"+p2(new Date(l.movedAt).getDate())+" "+p2(new Date(l.movedAt).getHours())+":"+p2(new Date(l.movedAt).getMinutes())):"",l.moves||""].map(csvCell).join(","));
+    lines.push([o.club,o.m1,o.l1,o.m2,o.l2,d,t,l.site||"",l.tablet||$("tabletName").value.trim(),LABEL,l.prevSite||"",l.movedAt?(new Date(l.movedAt).getFullYear()+"-"+p2(new Date(l.movedAt).getMonth()+1)+"-"+p2(new Date(l.movedAt).getDate())+" "+p2(new Date(l.movedAt).getHours())+":"+p2(new Date(l.movedAt).getMinutes())):"",l.moves||"",(l.arrivedAt ? (l.arrSrc||"Tablet") : (d ? "List" : ""))].map(csvCell).join(","));
   });
   return {text:"﻿"+lines.join("\r\n")+"\r\n", n:lines.length-1};
 }
@@ -10529,8 +10561,8 @@ async function saveFile(name, text){
 }
 $("exportBtn").onclick = async ()=>{
   const x = buildExport(); if(!x.n){ flash("exportMsg","Nothing to export yet. Check in an owner first.",""); return; }
-  const now = new Date(), tab = ($("tabletName").value.trim()||"Tablet").replace(/[^A-Za-z0-9_-]+/g,"_");
-  const name = "CheckIns_"+tab+"_"+now.getFullYear()+p2(now.getMonth()+1)+p2(now.getDate())+"_"+p2(now.getHours())+p2(now.getMinutes())+".csv";
+  const now = new Date(), tab = ($("tabletName").value.trim()||"Tablet").replace(/[\\/:*?"<>|]+/g,"_");   // V13: "<Tablet> CheckIns YYYYMMDD HHMM.csv"
+  const name = tab+" CheckIns "+now.getFullYear()+p2(now.getMonth()+1)+p2(now.getDate())+" "+p2(now.getHours())+p2(now.getMinutes())+".csv";
   try{ await saveFile(name, x.text); flash("exportMsg","Export ready: "+x.n+" owners in "+name+".","ok"); }
   catch(e){ flash("exportMsg", e && e.code==="declined" ? "Export cancelled." : "The file could not be saved. Try again.", "bad"); }
 };
@@ -10591,6 +10623,8 @@ document.addEventListener("visibilitychange",()=>{ if(document.hidden&&scanning)
 // ---------- start ----------
 $("tabletName").value = sget("rc_tablet") || "";
 $("tabletName").addEventListener("change", ()=> sset("rc_tablet", $("tabletName").value.trim()));
+$("roleSel").value = ROLE; $("roleSel").classList.toggle("need", !ROLE && LABEL !== SAMPLE_LABEL);
+$("roleSel").addEventListener("change", ()=> setRole($("roleSel").value));
 loadStoredList();
 $("saveWarn").hidden = canSave;
 refresh();
