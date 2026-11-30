@@ -59,6 +59,12 @@ button:disabled{opacity:.5;cursor:default}
 .step .val{font-size:1.15rem;font-weight:600;font-variant-numeric:tabular-nums}
 .msg{padding:12px 14px;border-radius:8px;background:var(--warn-bg);color:var(--warn);font-weight:600;line-height:1.4}
 .msg.bad{background:var(--bad-bg);color:var(--bad)}
+.special{background:#ffd60a;color:#111;border:5px solid #111;border-radius:14px;padding:16px 18px;margin:14px 0;box-shadow:0 4px 14px rgba(0,0,0,.25);animation:spPulse 1.2s ease-in-out 3}
+.special .spHead{font-size:.95rem;font-weight:800;letter-spacing:.12em;margin-bottom:6px}
+.special .spText{font-size:1.6rem;font-weight:800;line-height:1.25;white-space:pre-wrap;overflow-wrap:anywhere}
+.special .spTag{font-size:.8rem;margin-top:8px}
+@keyframes spPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.02)}}
+textarea.edBox{width:100%;box-sizing:border-box;font:inherit;font-size:1.1rem;padding:10px;border-radius:10px}
 .msg.ok{background:var(--ok-bg);color:var(--ok)}
 .hits{display:flex;flex-direction:column;gap:8px}
 .hits .count{font-size:.8rem;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
@@ -89,7 +95,7 @@ details.card[open] summary::after{content:"-"}
 
 <main>
   <header>
-    <h1>Rally Check-In <span id="appVer" style="font-size:.62em;font-weight:600;letter-spacing:.02em;opacity:.75">(V15)</span></h1>   <!-- V10 (112926): version shown on screen; change this and CACHE in sw.js together. V11: smaller -->
+    <h1>Rally Check-In <span id="appVer" style="font-size:.62em;font-weight:600;letter-spacing:.02em;opacity:.75">(V18)</span></h1>   <!-- V10 (112926): version shown on screen; change this and CACHE in sw.js together. V11: smaller -->
     <div class="counts" aria-live="polite"><span>Arrived <b id="cArr">0</b></span><span>Parked <b id="cPark">0</b></span><span>Expected <b id="cExp">0</b></span></div>
   </header>
 
@@ -10248,6 +10254,9 @@ const ATTENDING = {A:1, TOC:1, V:1, AW:1};   // accepted into the rally: A = Acc
 // V13 (112926): tablet roles - Frontgate (stamp arrival, no site box) vs Parking Leader (site box at once; saving a site records an arrival marked Parking when this tablet has none). Role and tablet name come from the loaded file name; export named "<Tablet> CheckIns YYYYMMDD HHMM.csv" with an Arrival Source column.
 // V14 (112926): no check-in buttons until a role is chosen (red Role box); Parking arrival line reads "Recorded at Frontgate"
 // V15 (112926): file names without the V before the date ("Frontgate 010227 1103.csv") also give a clean tablet name
+// V16 (112926): at start-up, a list already on the tablet (loaded before roles existed) sets the role and tablet name from its file name
+// V18 (113026): Frontgate can edit Special Instructions and Pre-assigned Site (buttons under Done); Special Instructions shown in a large yellow/black box; edits exported -> Merge V13 writes them to Registration Data cols 86/87
+// V17 (113026): reads Step 6 V13 list names ("<Name> CheckIns V<yyyymmdd> <hhmm>.csv"); export named the same way; Parking Leader tablets record the time they first saved the owner's site (Parking Arrival Date/Time columns -> Github Parking Arrival in Registration Data)
 const STATUS_TEXT = {W:"Waitlisted", C:"Cancelled", Z:"Zero Pay (not paid)"};   // not accepted: shown as a warning at the gate
 
 const $ = id => document.getElementById(id);
@@ -10277,11 +10286,14 @@ function loadStoredList(){
 // ---------- check-ins ----------
 let CHK = jget("rc_checkins", {});
 function saveChk(){ sset("rc_checkins", JSON.stringify(CHK)); $("saveWarn").hidden = canSave; }
+// V18: Frontgate edits. spAt / preAt mark an edit (a blank edited value means the gate cleared it)
+function spOf(o){ const l = CHK[o.club]||{}; return l.spAt ? (l.specialEd||"") : (o.special||""); }
+function preOf(o){ const l = CHK[o.club]||{}; return l.preAt ? (l.preSiteEd||"") : (o.preSite||""); }
 function eff(o){
   const l = CHK[o.club] || {};
   const arrivedAt = l.arrivedAt || null;
   const baseTxt = (o.baseDate + " " + o.baseTime).trim();
-  return {arrivedAt, arrived: !!(arrivedAt || baseTxt), arrivedText: arrivedAt ? null : baseTxt, site: l.site || o.baseSite || "", localSite: l.site || "", hasLocal: !!(l.arrivedAt || l.site)};
+  return {arrivedAt, arrived: !!(arrivedAt || baseTxt || l.parkedAt), arrivedText: arrivedAt ? null : baseTxt, site: l.site || o.baseSite || "", localSite: l.site || "", hasLocal: !!(l.arrivedAt || l.site || l.parkedAt || l.spAt || l.preAt)};
 }
 const fmtDate = d => d.toLocaleDateString(undefined,{weekday:"long",month:"numeric",day:"numeric",year:"numeric"});
 const fmtTime = d => d.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"});
@@ -10302,9 +10314,10 @@ let ROLE = sget("rc_role") || "";
 function setRole(r){ ROLE = r || ""; sset("rc_role", ROLE); $("roleSel").value = ROLE; $("roleSel").classList.toggle("need", !ROLE); refresh(); }
 function roleFromFile(fname){
   let base = String(fname||"").replace(/\.[^.]*$/,"").replace(/\s*\(\d+\)\s*$/,"").trim();
-  const ver = /\s+V?\d{6}(\s+\d{4})?$/i;   // V15: the V before the date is optional ("Frontgate 010227 1103")
-  const fromStep6 = ver.test(base);
+  const ver = /\s+V?\d{6,8}(\s+\d{4})?$/i;   // V15: the V is optional; V17: 8-digit dates too ("V20270105 1103")
+  let fromStep6 = ver.test(base);
   base = base.replace(ver,"").trim();
+  if(/\s+check\s*-?ins?$/i.test(base)){ base = base.replace(/\s+check\s*-?ins?$/i,"").trim(); fromStep6 = true; }   // V17: "Bob Smith CheckIns V... .csv"
   if(/^front\s*gate/i.test(base)) return {role:"frontgate", name:base};
   if(fromStep6 && base) return {role:"parking", name:base};
   return {role:"", name:""};
@@ -10331,8 +10344,8 @@ function flagsRow(o){
 }
 function badges(o){
   let h = "";
-  if(o.special) h += '<span class="badge note">Special instructions</span>';
-  if(o.preSite) h += '<span class="badge">Pre-assigned '+esc(o.preSite)+'</span>';
+  if(spOf(o)) h += '<span class="badge note">Special instructions</span>';
+  if(preOf(o)) h += '<span class="badge">Pre-assigned '+esc(preOf(o))+'</span>';
   return h ? '<div class="badges">'+h+'</div>' : "";
 }
 function pill(o){
@@ -10385,7 +10398,8 @@ function showRecord(){
   const o = BYCLUB[current], e = eff(o), q = $("q").value.trim(), canBack = q && !/^\d+$/.test(q);
   let h = '<div class="who"><div class="club">Club # '+o.club+(o.paid?' &middot; '+esc(o.paid):'')+'</div><p class="names">'+esc(names(o))+'</p></div>'+flagsRow(o)+badges(o);
   if(!ATTENDING[o.status]) h += '<div class="msg bad">Status is '+esc(STATUS_TEXT[o.status]||o.status||"unknown")+'. This owner may not be registered for the rally. Check with the Rally Admin before checking in.</div>';
-  if(o.special) h += '<div class="msg bad">'+esc(o.special)+'</div>';
+  { const sp = spOf(o), lc0 = CHK[o.club]||{};   // V18: large yellow box so the gate cannot miss it
+    if(sp) h += '<div class="special"><div class="spHead">&#9888; SPECIAL INSTRUCTIONS</div><div class="spText">'+esc(sp)+'</div>'+(lc0.spAt?'<div class="spTag">Edited at Frontgate</div>':'')+'</div>'; }
   h += '<p class="prompt">Check the name above against the label in the coach window, or ask the owner.</p>';
   const arrTxt = e.arrivedAt ? fmtDate(new Date(e.arrivedAt))+' at '+fmtTime(new Date(e.arrivedAt)) : (e.arrivedText || (ROLE==="parking" ? "Recorded at Frontgate" : "Not arrived yet"));
   h += '<div class="step '+(e.arrived?'done':'')+'"><div><b>1. Arrival</b><span class="val">'+esc(arrTxt)+'</span></div></div>';
@@ -10399,7 +10413,7 @@ function showRecord(){
   }
   else if(!e.site){
     h += '<form class="row" id="siteForm"><input id="siteNum" type="text" inputmode="numeric" placeholder="Site number" autocomplete="off" aria-label="Site number"><button type="submit">Save site</button></form>';
-    if(o.preSite) h += '<button class="ghost" id="usePre" type="button">Use pre-assigned site '+esc(o.preSite)+'</button>';
+    if(preOf(o)) h += '<button class="ghost" id="usePre" type="button">Use pre-assigned site '+esc(preOf(o))+'</button>';
   } else {
     const lc = CHK[o.club]||{};
     h += '<div class="msg ok">Checked in and parked at site '+esc(e.site)+'.'+(lc.prevSite?' Moved from site '+esc(lc.prevSite)+'.':'')+'</div>';
@@ -10411,12 +10425,31 @@ function showRecord(){
   if(e.arrivedAt && !e.site && ROLE==="frontgate") tools += '<button class="ghost" id="undoArr" type="button">Undo arrival</button>';
   if(e.localSite && ROLE==="parking") tools += '<button class="ghost" id="undoSite" type="button">Clear site</button>';
   h += '<div class="row">'+tools+'</div>';
+  if(ROLE==="frontgate"){   // V18: Frontgate-only edit buttons at the bottom
+    h += '<div class="row" style="margin-top:8px"><button class="ghost" id="edSpBtn" type="button">Edit special instructions</button><button class="ghost" id="edPreBtn" type="button">Edit pre-assigned site</button></div>';
+    h += '<form id="edSpForm" hidden style="margin-top:8px"><textarea id="edSpText" class="edBox" rows="3" aria-label="Special instructions">'+esc(spOf(o))+'</textarea><div class="row" style="margin-top:6px"><button type="submit">Save instructions</button><button class="ghost" id="edSpCancel" type="button">Cancel</button></div></form>';
+    h += '<form class="row" id="edPreForm" hidden style="margin-top:8px"><input id="edPreNum" type="text" inputmode="numeric" placeholder="Pre-assigned site (blank to remove)" autocomplete="off" aria-label="Pre-assigned site" value="'+esc(preOf(o))+'"><button type="submit">Save site</button><button class="ghost" id="edPreCancel" type="button">Cancel</button></form>';
+  }
   box.innerHTML = h; box.hidden = false;
   const st = $("stamp"); if(st) st.onclick = ()=>{ st.disabled = true; setChk(current,{arrivedAt:nowStamp(), arrSrc:(ROLE==="frontgate"?"Frontgate":"Tablet"), tablet:$("tabletName").value.trim()}); };
   // V13: on a Parking Leader tablet, saving a site also records the arrival if this tablet has none
-  const sitePatch = v=>{ const pt = {site:v}; if(ROLE==="parking" && !eff(o).arrived){ pt.arrivedAt = nowStamp(); pt.arrSrc = "Parking"; pt.tablet = $("tabletName").value.trim(); } return pt; };
+  // V17: a Parking Leader tablet records WHEN it parked the owner (first site save only; moves keep it) -> Github Parking Arrival Date/Time
+  const sitePatch = v=>{ const pt = {site:v}; const lc = CHK[o.club]||{}; if(ROLE==="parking" && !lc.parkedAt && !(lc.arrSrc==="Parking" && lc.arrivedAt)){ pt.parkedAt = nowStamp(); pt.tablet = $("tabletName").value.trim(); } return pt; };
   const sf = $("siteForm"); if(sf) sf.onsubmit = ev=>{ ev.preventDefault(); const v=$("siteNum").value.trim(); if(v) guardSite(v, ()=>setChk(current,sitePatch(v))); };
-  const up = $("usePre"); if(up) up.onclick = ()=> guardSite(o.preSite, ()=>setChk(current,sitePatch(o.preSite)));
+  const up = $("usePre"); if(up) up.onclick = ()=> guardSite(preOf(o), ()=>setChk(current,sitePatch(preOf(o))));
+  const esb = $("edSpBtn"); if(esb){
+    const sf2 = $("edSpForm"), pf2 = $("edPreForm");
+    esb.onclick = ()=>{ pf2.hidden = true; sf2.hidden = false; const t = $("edSpText"); t.focus(); t.setSelectionRange(t.value.length, t.value.length); sf2.scrollIntoView({block:"nearest"}); };
+    $("edPreBtn").onclick = ()=>{ sf2.hidden = true; pf2.hidden = false; $("edPreNum").focus(); pf2.scrollIntoView({block:"nearest"}); };
+    $("edSpCancel").onclick = ()=>{ sf2.hidden = true; };
+    $("edPreCancel").onclick = ()=>{ pf2.hidden = true; };
+    sf2.onsubmit = ev=>{ ev.preventDefault(); const v = $("edSpText").value.replace(/\s*[\r\n]+\s*/g," ").trim();
+      if(v === spOf(o)){ sf2.hidden = true; return; }
+      setChk(current, {specialEd:v, spAt:new Date().toISOString(), tablet:(CHK[current]||{}).tablet || $("tabletName").value.trim()}); };
+    pf2.onsubmit = ev=>{ ev.preventDefault(); const v = $("edPreNum").value.trim();
+      if(v === preOf(o)){ pf2.hidden = true; return; }
+      setChk(current, {preSiteEd:v, preAt:new Date().toISOString(), tablet:(CHK[current]||{}).tablet || $("tabletName").value.trim()}); };
+  }
   $("back").onclick = ()=>{ const nm = names(BYCLUB[current]); current = null; $("q").value = ""; doneMsg(nm); refresh(); };
   const mb = $("moveBtn"); if(mb){
     mb.onclick = ()=>{ mb.hidden = true; $("moveForm").hidden = false; $("moveNum").focus(); };
@@ -10427,7 +10460,7 @@ function showRecord(){
       guardSite(v, ()=>setChk(current,{site:v, prevSite:old, movedAt:new Date().toISOString(), moves:(lc.moves||0)+1})); };
   }
   const ua = $("undoArr"); if(ua) ua.onclick = ()=> setChk(current,{arrivedAt:null});
-  const us = $("undoSite"); if(us) us.onclick = ()=>{ const lc = CHK[current]||{}; setChk(current, lc.arrSrc==="Parking" ? {site:null, arrivedAt:null, arrSrc:null, tablet:null} : {site:null}); };
+  const us = $("undoSite"); if(us) us.onclick = ()=>{ const lc = CHK[current]||{}; setChk(current, (lc.parkedAt || lc.arrSrc==="Parking") ? {site:null, parkedAt:null, prevSite:null, movedAt:null, moves:null, arrivedAt:(lc.arrSrc==="Parking"?null:lc.arrivedAt), arrSrc:(lc.arrSrc==="Parking"?null:lc.arrSrc), tablet:(lc.arrivedAt && lc.arrSrc!=="Parking" ? lc.tablet : null)} : {site:null}); };
 }
 function doneMsg(nm){
   let d = $("doneMsg");
@@ -10523,6 +10556,27 @@ function importCSV(text, name, modified){
   setList(rows, label); current = null; refresh();
   return {n:rows.length, dup, skipped};
 }
+// V18: a new Step 6 list made AFTER a Frontgate edit already carries that edit (Merge wrote it to
+// Registration Data), so the edit is dropped here - an old edit can't overwrite a later Rally Admin change.
+function listStamp(name){
+  const m = String(name||"").match(/V?(\d{8})\s+(\d{4})(?:\.csv)?$/i) || String(name||"").replace(/\.csv$/i,"").match(/V?(\d{8})\s+(\d{4})$/i);
+  if(m){ const d = m[1], t = m[2]; return new Date(+d.slice(0,4), +d.slice(4,6)-1, +d.slice(6,8), +t.slice(0,2), +t.slice(2,4)); }
+  const m6 = String(name||"").replace(/\.csv$/i,"").match(/V?(\d{6})\s+(\d{4})$/i);
+  if(m6){ const d = m6[1], t = m6[2]; return new Date(2000 + +d.slice(4,6), +d.slice(0,2)-1, +d.slice(2,4), +t.slice(0,2), +t.slice(2,4)); }
+  return null;
+}
+function pruneEdits(name){
+  const st = listStamp(name); if(!st || isNaN(st)) return;
+  let changed = false;
+  Object.keys(CHK).forEach(club=>{
+    const l = Object.assign({}, CHK[club]);
+    if(l.spAt && new Date(l.spAt) < st){ delete l.spAt; delete l.specialEd; changed = true; }
+    if(l.preAt && new Date(l.preAt) < st){ delete l.preAt; delete l.preSiteEd; changed = true; }
+    const keep = Object.keys(l).filter(k=>k!=="tablet");
+    if(keep.length) CHK[club] = l; else delete CHK[club];
+  });
+  if(changed) saveChk();
+}
 function flash(id, text, cls){ const e=$(id); e.textContent=text; e.className="msg "+(cls||""); e.hidden=false; }
 $("file").addEventListener("change", ev=>{
   const f = ev.target.files && ev.target.files[0]; if(!f) return;
@@ -10530,6 +10584,7 @@ $("file").addEventListener("change", ev=>{
   rd.onload = ()=>{
     try{
       const r = importCSV(String(rd.result), f.name, f.lastModified);
+      pruneEdits(f.name);   // V18
       const rf = roleFromFile(f.name);   // V13
       if(rf.name){ $("tabletName").value = rf.name; sset("rc_tablet", rf.name); }
       setRole(rf.role);
@@ -10546,13 +10601,17 @@ $("sampleBtn").onclick = ()=>{ sset("rc_list",""); mem.rc_list=null; try{localSt
 function csvCell(v){ v = String(v==null?"":v); return /[",\n\r]/.test(v) ? '"'+v.replace(/"/g,'""')+'"' : v; }
 const p2 = n => String(n).padStart(2,"0");
 function buildExport(){
-  const head = ["Club Number","M1 First Name","M1 Last Name","M2 First Name","M2 Last Name","Date Arrived","Arrival Time","Site#","Tablet","Owner List","Previous Site","Moved At","Move Count","Arrival Source"];
+  const head = ["Club Number","M1 First Name","M1 Last Name","M2 First Name","M2 Last Name","Date Arrived","Arrival Time","Site#","Tablet","Owner List","Previous Site","Moved At","Move Count","Arrival Source","Parking Arrival Date","Parking Arrival Time","Edited Special Instructions","Special Instructions Edited At","Edited Pre Assigned Site#","Pre Assigned Site Edited At"];
   const lines = [head.map(csvCell).join(",")];
   OWNERS.forEach(o=>{
     const l = CHK[o.club]; if(!l) return;
-    let d = o.baseDate||"", t = o.baseTime||"";
-    if(l.arrivedAt){ const x = new Date(l.arrivedAt); d = x.getFullYear()+"-"+p2(x.getMonth()+1)+"-"+p2(x.getDate()); t = p2(x.getHours())+":"+p2(x.getMinutes()); }
-    lines.push([o.club,o.m1,o.l1,o.m2,o.l2,d,t,l.site||"",l.tablet||$("tabletName").value.trim(),LABEL,l.prevSite||"",l.movedAt?(new Date(l.movedAt).getFullYear()+"-"+p2(new Date(l.movedAt).getMonth()+1)+"-"+p2(new Date(l.movedAt).getDate())+" "+p2(new Date(l.movedAt).getHours())+":"+p2(new Date(l.movedAt).getMinutes())):"",l.moves||"",(l.arrivedAt ? (l.arrSrc||"Tablet") : (d ? "List" : ""))].map(csvCell).join(","));
+    let d = o.baseDate||"", t = o.baseTime||"", src = "", pd = "", pt = "";
+    const iso = v=>{ const x = new Date(v); return [x.getFullYear()+"-"+p2(x.getMonth()+1)+"-"+p2(x.getDate()), p2(x.getHours())+":"+p2(x.getMinutes())]; };
+    let pkAt = l.parkedAt || (l.arrSrc==="Parking" ? l.arrivedAt : null);   // V13-V16 kept the parking time as an arrival
+    if(l.arrivedAt && l.arrSrc!=="Parking"){ [d,t] = iso(l.arrivedAt); src = l.arrSrc||"Tablet"; }
+    else if(d){ src = "List"; }
+    if(pkAt){ [pd,pt] = iso(pkAt); }
+    lines.push([o.club,o.m1,o.l1,o.m2,o.l2,d,t,l.site||"",l.tablet||$("tabletName").value.trim(),LABEL,l.prevSite||"",l.movedAt?(new Date(l.movedAt).getFullYear()+"-"+p2(new Date(l.movedAt).getMonth()+1)+"-"+p2(new Date(l.movedAt).getDate())+" "+p2(new Date(l.movedAt).getHours())+":"+p2(new Date(l.movedAt).getMinutes())):"",l.moves||"",src,pd,pt,l.spAt?(l.specialEd||""):"",l.spAt?iso(l.spAt).join(" "):"",l.preAt?(l.preSiteEd||""):"",l.preAt?iso(l.preAt).join(" "):""].map(csvCell).join(","));
   });
   return {text:"﻿"+lines.join("\r\n")+"\r\n", n:lines.length-1};
 }
@@ -10566,7 +10625,7 @@ async function saveFile(name, text){
 $("exportBtn").onclick = async ()=>{
   const x = buildExport(); if(!x.n){ flash("exportMsg","Nothing to export yet. Check in an owner first.",""); return; }
   const now = new Date(), tab = ($("tabletName").value.trim()||"Tablet").replace(/[\\/:*?"<>|]+/g,"_");   // V13: "<Tablet> CheckIns YYYYMMDD HHMM.csv"
-  const name = tab+" CheckIns "+now.getFullYear()+p2(now.getMonth()+1)+p2(now.getDate())+" "+p2(now.getHours())+p2(now.getMinutes())+".csv";
+  const name = tab+" CheckIns V"+now.getFullYear()+p2(now.getMonth()+1)+p2(now.getDate())+" "+p2(now.getHours())+p2(now.getMinutes())+".csv";   // V17: same pattern as the Step 6 lists
   try{ await saveFile(name, x.text); flash("exportMsg","Export ready: "+x.n+" owners in "+name+".","ok"); }
   catch(e){ flash("exportMsg", e && e.code==="declined" ? "Export cancelled." : "The file could not be saved. Try again.", "bad"); }
 };
@@ -10627,9 +10686,11 @@ document.addEventListener("visibilitychange",()=>{ if(document.hidden&&scanning)
 // ---------- start ----------
 $("tabletName").value = sget("rc_tablet") || "";
 $("tabletName").addEventListener("change", ()=> sset("rc_tablet", $("tabletName").value.trim()));
-$("roleSel").value = ROLE; $("roleSel").classList.toggle("need", !ROLE);
 $("roleSel").addEventListener("change", ()=> setRole($("roleSel").value));
 loadStoredList();
+// V16: a list loaded before this version still sets the role from its file name at start-up
+if(!ROLE && LABEL && LABEL !== SAMPLE_LABEL){ const rf0 = roleFromFile(String(LABEL).split(",")[0]); if(rf0.role){ ROLE = rf0.role; sset("rc_role", ROLE); if(rf0.name && !$("tabletName").value.trim()){ $("tabletName").value = rf0.name; sset("rc_tablet", rf0.name); } } }
+$("roleSel").value = ROLE; $("roleSel").classList.toggle("need", !ROLE);
 $("saveWarn").hidden = canSave;
 refresh();
 fromHash();
