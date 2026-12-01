@@ -59,6 +59,7 @@ button:disabled{opacity:.5;cursor:default}
 .step .val{font-size:1.15rem;font-weight:600;font-variant-numeric:tabular-nums}
 .msg{padding:12px 14px;border-radius:8px;background:var(--warn-bg);color:var(--warn);font-weight:600;line-height:1.4}
 .msg.bad{background:var(--bad-bg);color:var(--bad)}
+.shirts{width:100%;border-collapse:collapse;margin:10px 0;font-size:1.05rem}.shirts th,.shirts td{border:1px solid #bbb;padding:6px 8px;text-align:left}.shirts th{background:#eef3f8}.shirts td.sz{font-weight:800;font-size:1.25rem;text-align:center;width:22%}
 .special{background:#ffd60a;color:#111;border:5px solid #111;border-radius:14px;padding:16px 18px;margin:14px 0;box-shadow:0 4px 14px rgba(0,0,0,.25);animation:spPulse 1.2s ease-in-out 3}
 .special .spHead{font-size:.95rem;font-weight:800;letter-spacing:.12em;margin-bottom:6px}
 .special .spText{font-size:1.6rem;font-weight:800;line-height:1.25;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -95,7 +96,7 @@ details.card[open] summary::after{content:"-"}
 
 <main>
   <header>
-    <h1>Rally Check-In <span id="appVer" style="font-size:.62em;font-weight:600;letter-spacing:.02em;opacity:.75">(V21)</span></h1>   <!-- V10 (112926): version shown on screen; change this and CACHE in sw.js together. V11: smaller -->
+    <h1>Rally Check-In <span id="appVer" style="font-size:.62em;font-weight:600;letter-spacing:.02em;opacity:.75">(V22)</span></h1>   <!-- V10 (112926): version shown on screen; change this and CACHE in sw.js together. V11: smaller -->
     <div class="counts" aria-live="polite"><span>Arrived <b id="cArr">0</b></span><span>Parked <b id="cPark">0</b></span><span>Registered <b id="cReg">0</b></span><span>Expected <b id="cExp">0</b></span></div>
   </header>
 
@@ -103,7 +104,7 @@ details.card[open] summary::after{content:"-"}
 
   <div class="meta">
     <span class="grow">Owner list: <b id="listLabel"></b></span>
-    <select id="roleSel" aria-label="Tablet role"><option value="">Role: choose...</option><option value="frontgate">Frontgate</option><option value="parking">Parking Leader</option></select>
+    <select id="roleSel" aria-label="Tablet role"><option value="">Role: choose...</option><option value="frontgate">Frontgate</option><option value="parking">Parking Leader</option><option value="registration">Registration</option></select>
     <input id="tabletName" type="text" placeholder="Tablet name (set from the owner list)" autocomplete="off" aria-label="Tablet name">
   </div>
 
@@ -10255,6 +10256,7 @@ const ATTENDING = {A:1, TOC:1, V:1, AW:1};   // accepted into the rally: A = Acc
 // V14 (112926): no check-in buttons until a role is chosen (red Role box); Parking arrival line reads "Recorded at Frontgate"
 // V15 (112926): file names without the V before the date ("Frontgate 010227 1103.csv") also give a clean tablet name
 // V16 (112926): at start-up, a list already on the tablet (loaded before roles existed) sets the role and tablet name from its file name
+// V22 (120126): REGISTRATION role - a list named "Registration CheckIns V... .csv" makes this the Registration tablet: look the owner up by last name (no Scan button), see T-shirt sizes, type the site from the parking flier and Save (records site + date/time; warns if it differs from the parking site in the list). Export adds Registration Site#/Date/Time -> Merge V16 writes CJ/CM/CN. Parking Team header matched exactly.
 // V21 (120126): a scanned club # is removed from the address as soon as it is used, so pulling down to refresh (or reopening) no longer brings back the last scanned owner, and scanning the same owner twice in a row opens them both times; list date also read from names like "... V20261130 2215 (1).csv"
 // V20 (120126): loading a list clears the search box, the results and the last scanned club # in the address, so the screen starts empty
 // V19 (120126): loading a newer Step 6 list clears this tablet's check-ins recorded before that list was made (one confirm first - they should already be in the list from the nightly Merge); new Registered count = owners with a Registration Entered Site# in the list
@@ -10274,7 +10276,9 @@ function jget(k,d){ try{ const v = sget(k); return v ? JSON.parse(v) : d; }catch
 // ---------- owner list ----------
 let OWNERS = [], BYCLUB = {}, LABEL = "";
 function rowToOwner(r){
-  return {club:r[0], status:(r[1]||"").toUpperCase(), m1:r[2], l1:r[3], m2:r[4], l2:r[5], paid:r[6]||"", ada:r[7]||"", special:r[8]||"", preSite:r[9]||"", team:r[10]||"", baseDate:r[11]||"", baseTime:r[12]||"", baseSite:r[13]||"", first:r[14]||"", dep:r[15]||"", regSite:r[16]||""};
+  return {club:r[0], status:(r[1]||"").toUpperCase(), m1:r[2], l1:r[3], m2:r[4], l2:r[5], paid:r[6]||"", ada:r[7]||"", special:r[8]||"", preSite:r[9]||"", team:r[10]||"", baseDate:r[11]||"", baseTime:r[12]||"", baseSite:r[13]||"", first:r[14]||"", dep:r[15]||"", regSite:r[16]||"",
+    s1:r[17]||"", s2:r[18]||"", g1f:r[19]||"", g1l:r[20]||"", g1s:r[21]||"", g2f:r[22]||"", g2l:r[23]||"", g2s:r[24]||"",
+    guests:r[25]||"", people:r[26]||"", regDate:r[27]||"", regTime:r[28]||""};   // V22
 }
 function setList(rows,label){
   OWNERS = rows.map(rowToOwner).sort((a,b)=> (a.l1+a.m1).localeCompare(b.l1+b.m1));
@@ -10296,7 +10300,8 @@ function eff(o){
   const l = CHK[o.club] || {};
   const arrivedAt = l.arrivedAt || null;
   const baseTxt = (o.baseDate + " " + o.baseTime).trim();
-  return {arrivedAt, arrived: !!(arrivedAt || baseTxt || l.parkedAt), arrivedText: arrivedAt ? null : baseTxt, site: l.site || o.baseSite || "", localSite: l.site || "", hasLocal: !!(l.arrivedAt || l.site || l.parkedAt || l.spAt || l.preAt)};
+  return {arrivedAt, arrived: !!(arrivedAt || baseTxt || l.parkedAt), arrivedText: arrivedAt ? null : baseTxt, site: l.site || o.baseSite || "", localSite: l.site || "", hasLocal: !!(l.arrivedAt || l.site || l.parkedAt || l.spAt || l.preAt || l.regAt),
+    regSite: l.regAt ? (l.regSite||"") : (o.regSite||""), regAt: l.regAt || null, regText: l.regAt ? null : (o.regDate+" "+o.regTime).trim()};   // V22
 }
 const fmtDate = d => d.toLocaleDateString(undefined,{weekday:"long",month:"numeric",day:"numeric",year:"numeric"});
 const fmtTime = d => d.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"});
@@ -10322,6 +10327,7 @@ function roleFromFile(fname){
   base = base.replace(ver,"").trim();
   if(/\s+check\s*-?ins?$/i.test(base)){ base = base.replace(/\s+check\s*-?ins?$/i,"").trim(); fromStep6 = true; }   // V17: "Bob Smith CheckIns V... .csv"
   if(/^front\s*gate/i.test(base)) return {role:"frontgate", name:base};
+  if(/^registration/i.test(base)) return {role:"registration", name:"Registration"};   // V22
   if(fromStep6 && base) return {role:"parking", name:base};
   return {role:"", name:""};
 }
@@ -10343,12 +10349,14 @@ function search(q){
 }
 function yn(v){ v = String(v==null?"":v).trim(); if(/^y/i.test(v)) return "Yes"; if(/^n/i.test(v)) return "No"; return v || "?"; }
 function flagsRow(o){
+  if(ROLE==="registration") return '<div class="flags"><span>First Time Attendee <b class="ans">'+esc(yn(o.first))+'</b></span></div>';   // V22: no ADA column in the Registration list
   return '<div class="flags"><span>Handicapped? <b class="ans">'+esc(yn(o.ada))+'</b></span><span>First Time Attendee <b class="ans">'+esc(yn(o.first))+'</b></span></div>';
 }
 function badges(o){
   let h = "";
   if(spOf(o)) h += '<span class="badge note">Special instructions</span>';
   if(preOf(o)) h += '<span class="badge">Pre-assigned '+esc(preOf(o))+'</span>';
+  if(ROLE==="registration" && eff(o).regSite) h += '<span class="badge">Registered, site '+esc(eff(o).regSite)+'</span>';   // V22
   return h ? '<div class="badges">'+h+'</div>' : "";
 }
 function pill(o){
@@ -10395,6 +10403,42 @@ function showResults(){
   box.innerHTML = h+'</div>'; box.hidden = false;
   box.querySelectorAll(".hit").forEach(b=>{ b.onclick = ()=>{ current = b.dataset.club; refresh(); window.scrollTo({top:0}); }; });
 }
+// ---------- V22: Registration screen ----------
+function regView(o, e){
+  let h = '<p class="prompt">Ask the owner\'s last name and check it matches the name above.</p>';
+  const rows = [[o.m1+" "+o.l1, o.s1],[o.m2?(o.m2+" "+(o.l2||o.l1)):"", o.s2],[o.g1f?(o.g1f+" "+o.g1l).trim():"", o.g1s],[o.g2f?(o.g2f+" "+o.g2l).trim():"", o.g2s]].filter(r=>r[0].trim());
+  h += '<table class="shirts"><tr><th>Person</th><th>T-shirt</th></tr>'+rows.map(r=>'<tr><td>'+esc(r[0])+'</td><td class="sz">'+esc(r[1]||"-")+'</td></tr>').join("")+'</table>';
+  if(o.people) h += '<div class="msg">Total people in RV: <b>'+esc(o.people)+'</b>'+(o.guests&&o.guests!=="0"?' &middot; Additional guests: <b>'+esc(o.guests)+'</b>':'')+'</div>';
+  if(e.regSite){
+    const when = e.regAt ? fmtDate(new Date(e.regAt))+' at '+fmtTime(new Date(e.regAt)) : (e.regText||"");
+    h += '<div class="msg ok"><b>Registered &mdash; site '+esc(e.regSite)+'</b>'+(when?'<br>'+esc(when):'')+'</div>';
+  } else {
+    if(e.site) h += '<div class="msg">Parking team\'s site (as of last night): <b>'+esc(e.site)+'</b></div>';
+    h += '<form class="row" id="regForm"><input id="regNum" type="text" inputmode="numeric" placeholder="Site # from the flier" autocomplete="off" aria-label="Registration site number"><button type="submit">Save &mdash; registered</button></form>';
+  }
+  h += '<div class="row"><button class="ghost" id="back" type="button">Done</button></div>';
+  return h;
+}
+function wireReg(o, e){
+  $("back").onclick = ()=>{ const nm = names(o); current = null; $("q").value = ""; doneMsg(nm); refresh(); };
+  const f = $("regForm"); if(!f) return;
+  const save = v=> setChk(o.club, {regSite:v, regAt:nowStamp(), tablet:$("tabletName").value.trim()||"Registration"});
+  f.onsubmit = ev=>{
+    ev.preventDefault(); const v = $("regNum").value.trim(); if(!v) return;
+    if(e.site && siteKey(e.site)!==siteKey(v)){
+      let w = $("siteWarn"); if(w) w.remove();
+      w = document.createElement("div"); w.id = "siteWarn"; w.className = "msg bad";
+      w.innerHTML = '<b>Site '+esc(v)+' does not match the parking team\'s site '+esc(e.site)+'.</b><br>Check the flier with the owner.'+
+        '<div class="row" style="margin-top:10px"><button type="button" class="ghost" id="swOther">Re-enter</button><button type="button" id="swSave">Save '+esc(v)+' anyway</button></div>';
+      $("result").appendChild(w); w.scrollIntoView({block:"nearest"});
+      $("swOther").onclick = ()=>{ w.remove(); $("regNum").value=""; $("regNum").focus(); };
+      $("swSave").onclick = ()=>{ w.remove(); save(v); };
+      return;
+    }
+    save(v);
+  };
+  setTimeout(()=>{ const i = $("regNum"); if(i) i.focus(); }, 50);
+}
 function showRecord(){
   const box = $("result");
   if(!current || !BYCLUB[current]){ box.hidden = true; return; }
@@ -10402,13 +10446,14 @@ function showRecord(){
   let h = '<div class="who"><div class="club">Club # '+o.club+(o.paid?' &middot; '+esc(o.paid):'')+'</div><p class="names">'+esc(names(o))+'</p></div>'+flagsRow(o)+badges(o);
   if(!ATTENDING[o.status]) h += '<div class="msg bad">Status is '+esc(STATUS_TEXT[o.status]||o.status||"unknown")+'. This owner may not be registered for the rally. Check with the Rally Admin before checking in.</div>';
   { const sp = spOf(o), lc0 = CHK[o.club]||{};   // V18: large yellow box so the gate cannot miss it
-    if(sp) h += '<div class="special"><div class="spHead">&#9888; SPECIAL INSTRUCTIONS</div><div class="spText">'+esc(sp)+'</div>'+(lc0.spAt?'<div class="spTag">Edited at Frontgate</div>':'')+'</div>'; }
+    if(sp && ROLE!=="registration") h += '<div class="special"><div class="spHead">&#9888; SPECIAL INSTRUCTIONS</div><div class="spText">'+esc(sp)+'</div>'+(lc0.spAt?'<div class="spTag">Edited at Frontgate</div>':'')+'</div>'; }
+  if(ROLE==="registration"){ box.innerHTML = h + regView(o, e); box.hidden = false; wireReg(o, e); return; }   // V22
   h += '<p class="prompt">Check the name above against the label in the coach window, or ask the owner.</p>';
   const arrTxt = e.arrivedAt ? fmtDate(new Date(e.arrivedAt))+' at '+fmtTime(new Date(e.arrivedAt)) : (e.arrivedText || (ROLE==="parking" ? "Recorded at Frontgate" : "Not arrived yet"));
   h += '<div class="step '+(e.arrived?'done':'')+'"><div><b>1. Arrival</b><span class="val">'+esc(arrTxt)+'</span></div></div>';
   h += '<div class="step '+(e.site?'done':'')+'"><div><b>2. Site number</b><span class="val">'+(e.site?esc(e.site):(ROLE==="frontgate"?'Assigned by the parking team':'Not assigned yet'))+'</span></div></div>';
   if(!ROLE){   // V14: no check-ins until the tablet's role is chosen
-    h += '<div class="msg bad">Choose this tablet\'s role first: tap the red <b>Role</b> box at the top and pick <b>Frontgate</b> or <b>Parking Leader</b>.</div>';
+    h += '<div class="msg bad">Choose this tablet\'s role first: tap the red <b>Role</b> box at the top and pick <b>Frontgate</b>, <b>Parking Leader</b> or <b>Registration</b>.</div>';
   }
   else if(ROLE==="frontgate"){   // V13: Frontgate stamps the arrival only
     if(!e.arrived) h += '<button id="stamp" type="button">Name matches: stamp arrival now</button>';
@@ -10468,17 +10513,17 @@ function showRecord(){
 function doneMsg(nm){
   let d = $("doneMsg");
   if(!d){ d = document.createElement("div"); d.id = "doneMsg"; d.className = "msg ok"; d.style.cssText = "font-size:1.15rem;line-height:1.4;padding:18px"; $("results").parentNode.insertBefore(d, $("results")); }
-  d.innerHTML = '<b>Saved: '+esc(nm)+'</b><br>Ready for the next owner.<br><button type="button" id="scanNext" style="margin-top:12px;width:100%;min-height:64px;font-size:1.2rem">Scan next label</button>';
-  d.hidden = false; $("scanNext").onclick = startScan;
+  d.innerHTML = '<b>Saved: '+esc(nm)+'</b><br>Ready for the next owner.'+(ROLE==="registration"?'':'<br><button type="button" id="scanNext" style="margin-top:12px;width:100%;min-height:64px;font-size:1.2rem">Scan next label</button>');   // V22
+  d.hidden = false; const sn = $("scanNext"); if(sn) sn.onclick = startScan;
 }
 function clearDone(){ const d = $("doneMsg"); if(d) d.hidden = true; }
 function counts(){
   let exp=0, arr=0, park=0, reg=0;
-  OWNERS.forEach(o=>{ if(!ATTENDING[o.status]) return; exp++; const e=eff(o); if(e.arrived) arr++; if(e.site) park++; if(o.regSite) reg++; });
+  OWNERS.forEach(o=>{ if(!ATTENDING[o.status]) return; exp++; const e=eff(o); if(e.arrived) arr++; if(e.site) park++; if(e.regSite) reg++; });
   $("cExp").textContent = exp; $("cArr").textContent = arr; $("cPark").textContent = park; $("cReg").textContent = reg;
   $("exportN").textContent = OWNERS.filter(o=>eff(o).hasLocal).length;
 }
-function refresh(){ showRecord(); showResults(); counts(); }
+function refresh(){ const sb = $("scanBtn"); if(sb) sb.hidden = (ROLE==="registration"); showRecord(); showResults(); counts(); }   // V22: no Scan button on the Registration tablet
 
 function openClub(club){
   clearDone();
@@ -10538,12 +10583,17 @@ function mapHeaders(hdr){
     first: find(h=>h.includes("first time")),
     special: find(h=>h.startsWith("special")),
     pre: find(h=>h.includes("pre assigned")||h.includes("pre-assigned")),
-    team: find(h=>h.startsWith("parking")),
+    team: find(h=>h==="parking team"||(h.startsWith("parking team")&&!h.includes("arrival"))),   // V22: not "Parking Team Arrival Date"
     arrDate: find(h=>h.includes("date")&&h.includes("arrived")),
     arrTime: find(h=>h.startsWith("arrival time")),
     site: find(h=>h==="site#"||h==="site #"),
     dep: find(h=>h.includes("depart")),   // V7: Departure Date (owner has left the rally)
-    regSite: find(h=>h.includes("registration")&&h.includes("site"))   // V19: Registration Entered Site#
+    regSite: find(h=>h.includes("registration")&&h.includes("site")),   // V19: Registration Entered Site#
+    s1: find(h=>h.startsWith("m1")&&h.includes("shirt")), s2: find(h=>h.startsWith("m2")&&h.includes("shirt")),   // V22
+    g1f: find(h=>h.startsWith("guest 1")), g1l: find(h=>h.startsWith("g1")&&h.includes("last")), g1s: find(h=>h.startsWith("g1")&&h.includes("shirt")),
+    g2f: find(h=>h.startsWith("guest 2")), g2l: find(h=>h.startsWith("g2")&&h.includes("last")), g2s: find(h=>h.startsWith("g2")&&h.includes("shirt")),
+    guests: find(h=>h.includes("additional guest")), people: find(h=>h.includes("total people")),
+    regDate: find(h=>h==="registration date"), regTime: find(h=>h==="registration time")
   };
 }
 function importCSV(text, name, modified){
@@ -10558,7 +10608,8 @@ function importCSV(text, name, modified){
     const club = g(r,"club").replace(/\D/g,"");
     if(!club || !g(r,"m1l")){ skipped++; continue; }
     if(seen[club]){ dup++; continue; } seen[club]=1;
-    rows.push([club, g(r,"status"), g(r,"m1f"), g(r,"m1l"), g(r,"m2f"), g(r,"m2l"), g(r,"paid"), g(r,"ada"), g(r,"special"), g(r,"pre"), g(r,"team"), g(r,"arrDate"), g(r,"arrTime"), g(r,"site"), g(r,"first"), g(r,"dep"), g(r,"regSite")]);
+    rows.push([club, g(r,"status"), g(r,"m1f"), g(r,"m1l"), g(r,"m2f"), g(r,"m2l"), g(r,"paid"), g(r,"ada"), g(r,"special"), g(r,"pre"), g(r,"team"), g(r,"arrDate"), g(r,"arrTime"), g(r,"site"), g(r,"first"), g(r,"dep"), g(r,"regSite"),
+      g(r,"s1"), g(r,"s2"), g(r,"g1f"), g(r,"g1l"), g(r,"g1s"), g(r,"g2f"), g(r,"g2l"), g(r,"g2s"), g(r,"guests"), g(r,"people"), g(r,"regDate"), g(r,"regTime")]);
   }
   if(!rows.length) throw new Error("No usable owner rows were found.");
   const label = name + (modified ? ", "+new Date(modified).toLocaleString(undefined,{month:"numeric",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit"}) : "");
@@ -10581,7 +10632,7 @@ function oldCheckins(name){
   const st = listStamp(name); if(!st || isNaN(st)) return [];
   return Object.keys(CHK).filter(club=>{
     const l = CHK[club] || {};
-    const times = [l.arrivedAt, l.parkedAt, l.movedAt, l.spAt, l.preAt].filter(Boolean).map(t=>new Date(t));
+    const times = [l.arrivedAt, l.parkedAt, l.movedAt, l.spAt, l.preAt, l.regAt].filter(Boolean).map(t=>new Date(t));
     return !times.some(t=> !isNaN(t) && t >= st);
   });
 }
@@ -10619,7 +10670,7 @@ $("file").addEventListener("change", ev=>{
       const rf = roleFromFile(f.name);   // V13
       if(rf.name){ $("tabletName").value = rf.name; sset("rc_tablet", rf.name); }
       setRole(rf.role);
-      flash("loadMsg","Loaded "+r.n+" owners from "+f.name+(r.dup?". "+r.dup+" duplicate club numbers ignored":"")+(r.skipped?". "+r.skipped+" rows skipped for missing club number or name":"")+". "+(ROLE==="frontgate"?"This tablet is set up as Frontgate.":ROLE==="parking"?"This tablet is set up as Parking Leader "+$("tabletName").value+".":"Choose this tablet's role in the red Role box at the top."),"ok");
+      flash("loadMsg","Loaded "+r.n+" owners from "+f.name+(r.dup?". "+r.dup+" duplicate club numbers ignored":"")+(r.skipped?". "+r.skipped+" rows skipped for missing club number or name":"")+". "+(ROLE==="frontgate"?"This tablet is set up as Frontgate.":ROLE==="registration"?"This tablet is set up as Registration.":ROLE==="parking"?"This tablet is set up as Parking Leader "+$("tabletName").value+".":"Choose this tablet's role in the red Role box at the top."),"ok");
     }catch(e){ flash("loadMsg", e.message, "bad"); }
     ev.target.value = "";
   };
@@ -10632,7 +10683,7 @@ $("sampleBtn").onclick = ()=>{ sset("rc_list",""); mem.rc_list=null; try{localSt
 function csvCell(v){ v = String(v==null?"":v); return /[",\n\r]/.test(v) ? '"'+v.replace(/"/g,'""')+'"' : v; }
 const p2 = n => String(n).padStart(2,"0");
 function buildExport(){
-  const head = ["Club Number","M1 First Name","M1 Last Name","M2 First Name","M2 Last Name","Date Arrived","Arrival Time","Site#","Tablet","Owner List","Previous Site","Moved At","Move Count","Arrival Source","Parking Arrival Date","Parking Arrival Time","Edited Special Instructions","Special Instructions Edited At","Edited Pre Assigned Site#","Pre Assigned Site Edited At"];
+  const head = ["Club Number","M1 First Name","M1 Last Name","M2 First Name","M2 Last Name","Date Arrived","Arrival Time","Site#","Tablet","Owner List","Previous Site","Moved At","Move Count","Arrival Source","Parking Arrival Date","Parking Arrival Time","Edited Special Instructions","Special Instructions Edited At","Edited Pre Assigned Site#","Pre Assigned Site Edited At","Registration Site#","Registration Date","Registration Time"];
   const lines = [head.map(csvCell).join(",")];
   OWNERS.forEach(o=>{
     const l = CHK[o.club]; if(!l) return;
@@ -10642,7 +10693,7 @@ function buildExport(){
     if(l.arrivedAt && l.arrSrc!=="Parking"){ [d,t] = iso(l.arrivedAt); src = l.arrSrc||"Tablet"; }
     else if(d){ src = "List"; }
     if(pkAt){ [pd,pt] = iso(pkAt); }
-    lines.push([o.club,o.m1,o.l1,o.m2,o.l2,d,t,l.site||"",l.tablet||$("tabletName").value.trim(),LABEL,l.prevSite||"",l.movedAt?(new Date(l.movedAt).getFullYear()+"-"+p2(new Date(l.movedAt).getMonth()+1)+"-"+p2(new Date(l.movedAt).getDate())+" "+p2(new Date(l.movedAt).getHours())+":"+p2(new Date(l.movedAt).getMinutes())):"",l.moves||"",src,pd,pt,l.spAt?(l.specialEd||""):"",l.spAt?iso(l.spAt).join(" "):"",l.preAt?(l.preSiteEd||""):"",l.preAt?iso(l.preAt).join(" "):""].map(csvCell).join(","));
+    lines.push([o.club,o.m1,o.l1,o.m2,o.l2,d,t,l.site||"",l.tablet||$("tabletName").value.trim(),LABEL,l.prevSite||"",l.movedAt?(new Date(l.movedAt).getFullYear()+"-"+p2(new Date(l.movedAt).getMonth()+1)+"-"+p2(new Date(l.movedAt).getDate())+" "+p2(new Date(l.movedAt).getHours())+":"+p2(new Date(l.movedAt).getMinutes())):"",l.moves||"",src,pd,pt,l.spAt?(l.specialEd||""):"",l.spAt?iso(l.spAt).join(" "):"",l.preAt?(l.preSiteEd||""):"",l.preAt?iso(l.preAt).join(" "):"",l.regAt?(l.regSite||""):"",l.regAt?iso(l.regAt)[0]:"",l.regAt?iso(l.regAt)[1]:""].map(csvCell).join(","));
   });
   return {text:"﻿"+lines.join("\r\n")+"\r\n", n:lines.length-1};
 }
