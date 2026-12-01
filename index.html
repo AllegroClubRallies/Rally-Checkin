@@ -95,7 +95,7 @@ details.card[open] summary::after{content:"-"}
 
 <main>
   <header>
-    <h1>Rally Check-In <span id="appVer" style="font-size:.62em;font-weight:600;letter-spacing:.02em;opacity:.75">(V19)</span></h1>   <!-- V10 (112926): version shown on screen; change this and CACHE in sw.js together. V11: smaller -->
+    <h1>Rally Check-In <span id="appVer" style="font-size:.62em;font-weight:600;letter-spacing:.02em;opacity:.75">(V20)</span></h1>   <!-- V10 (112926): version shown on screen; change this and CACHE in sw.js together. V11: smaller -->
     <div class="counts" aria-live="polite"><span>Arrived <b id="cArr">0</b></span><span>Parked <b id="cPark">0</b></span><span>Registered <b id="cReg">0</b></span><span>Expected <b id="cExp">0</b></span></div>
   </header>
 
@@ -10255,6 +10255,7 @@ const ATTENDING = {A:1, TOC:1, V:1, AW:1};   // accepted into the rally: A = Acc
 // V14 (112926): no check-in buttons until a role is chosen (red Role box); Parking arrival line reads "Recorded at Frontgate"
 // V15 (112926): file names without the V before the date ("Frontgate 010227 1103.csv") also give a clean tablet name
 // V16 (112926): at start-up, a list already on the tablet (loaded before roles existed) sets the role and tablet name from its file name
+// V20 (120126): loading a list clears the search box, the results and the last scanned club # in the address, so the screen starts empty
 // V19 (120126): loading a newer Step 6 list clears this tablet's check-ins recorded before that list was made (one confirm first - they should already be in the list from the nightly Merge); new Registered count = owners with a Registration Entered Site# in the list
 // V18 (113026): Frontgate can edit Special Instructions and Pre-assigned Site (buttons under Done); Special Instructions shown in a large yellow/black box; edits exported -> Merge V13 writes them to Registration Data cols 86/87
 // V17 (113026): reads Step 6 V13 list names ("<Name> CheckIns V<yyyymmdd> <hhmm>.csv"); export named the same way; Parking Leader tablets record the time they first saved the owner's site (Parking Arrival Date/Time columns -> Github Parking Arrival in Registration Data)
@@ -10603,7 +10604,10 @@ $("file").addEventListener("change", ev=>{
         ev.target.value = ""; return;
       }
       const r = importCSV(String(rd.result), f.name, f.lastModified);
-      if(old.length){ old.forEach(club=>{ delete CHK[club]; }); saveChk(); refresh(); }
+      if(old.length){ old.forEach(club=>{ delete CHK[club]; }); saveChk(); }
+      $("q").value = ""; current = null; clearDone();   // V20: start with an empty lookup
+      try{ if(location.hash) history.replaceState(null, "", location.pathname + location.search); }catch(e){}
+      lastHash = location.hash; refresh();
       pruneEdits(f.name);   // V18
       const rf = roleFromFile(f.name);   // V13
       if(rf.name){ $("tabletName").value = rf.name; sset("rc_tablet", rf.name); }
