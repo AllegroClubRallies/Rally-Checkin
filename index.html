@@ -95,7 +95,7 @@ details.card[open] summary::after{content:"-"}
 
 <main>
   <header>
-    <h1>Rally Check-In <span id="appVer" style="font-size:.62em;font-weight:600;letter-spacing:.02em;opacity:.75">(V20)</span></h1>   <!-- V10 (112926): version shown on screen; change this and CACHE in sw.js together. V11: smaller -->
+    <h1>Rally Check-In <span id="appVer" style="font-size:.62em;font-weight:600;letter-spacing:.02em;opacity:.75">(V21)</span></h1>   <!-- V10 (112926): version shown on screen; change this and CACHE in sw.js together. V11: smaller -->
     <div class="counts" aria-live="polite"><span>Arrived <b id="cArr">0</b></span><span>Parked <b id="cPark">0</b></span><span>Registered <b id="cReg">0</b></span><span>Expected <b id="cExp">0</b></span></div>
   </header>
 
@@ -10255,6 +10255,7 @@ const ATTENDING = {A:1, TOC:1, V:1, AW:1};   // accepted into the rally: A = Acc
 // V14 (112926): no check-in buttons until a role is chosen (red Role box); Parking arrival line reads "Recorded at Frontgate"
 // V15 (112926): file names without the V before the date ("Frontgate 010227 1103.csv") also give a clean tablet name
 // V16 (112926): at start-up, a list already on the tablet (loaded before roles existed) sets the role and tablet name from its file name
+// V21 (120126): a scanned club # is removed from the address as soon as it is used, so pulling down to refresh (or reopening) no longer brings back the last scanned owner, and scanning the same owner twice in a row opens them both times; list date also read from names like "... V20261130 2215 (1).csv"
 // V20 (120126): loading a list clears the search box, the results and the last scanned club # in the address, so the screen starts empty
 // V19 (120126): loading a newer Step 6 list clears this tablet's check-ins recorded before that list was made (one confirm first - they should already be in the list from the nightly Merge); new Registered count = owners with a Registration Entered Site# in the list
 // V18 (113026): Frontgate can edit Special Instructions and Pre-assigned Site (buttons under Done); Special Instructions shown in a large yellow/black box; edits exported -> Merge V13 writes them to Registration Data cols 86/87
@@ -10493,7 +10494,13 @@ $("lookupForm").addEventListener("submit", ev=>{
   const hits = search(q);
   if(hits.length===1){ current = hits[0].club; refresh(); } else { current = null; refresh(); }
 });
-function fromHash(){ const h = location.hash.replace(/^#/,""); if(h) openClub(h); }
+function fromHash(){
+  const h = location.hash.replace(/^#/,"");
+  if(!h) return;
+  try{ history.replaceState(null, "", location.pathname + location.search); }catch(e){}   // V21: use the scan once
+  lastHash = location.hash;
+  openClub(h);
+}
 let lastHash = location.hash;
 function hashCheck(){ if(location.hash !== lastHash){ lastHash = location.hash; fromHash(); } }
 window.addEventListener("hashchange", ()=>{ lastHash = location.hash; fromHash(); });
@@ -10562,7 +10569,7 @@ function importCSV(text, name, modified){
 // V18: a new Step 6 list made AFTER a Frontgate edit already carries that edit (Merge wrote it to
 // Registration Data), so the edit is dropped here - an old edit can't overwrite a later Rally Admin change.
 function listStamp(name){
-  const m = String(name||"").match(/V?(\d{8})\s+(\d{4})(?:\.csv)?$/i) || String(name||"").replace(/\.csv$/i,"").match(/V?(\d{8})\s+(\d{4})$/i);
+  const m = String(name||"").match(/V(\d{8})\s+(\d{4})/i) || String(name||"").replace(/\.csv$/i,"").match(/V?(\d{8})\s+(\d{4})$/i);   // V21: "V20261130 2215" anywhere in the name
   if(m){ const d = m[1], t = m[2]; return new Date(+d.slice(0,4), +d.slice(4,6)-1, +d.slice(6,8), +t.slice(0,2), +t.slice(2,4)); }
   const m6 = String(name||"").replace(/\.csv$/i,"").match(/V?(\d{6})\s+(\d{4})$/i);
   if(m6){ const d = m6[1], t = m6[2]; return new Date(2000 + +d.slice(4,6), +d.slice(0,2)-1, +d.slice(2,4), +t.slice(0,2), +t.slice(2,4)); }
