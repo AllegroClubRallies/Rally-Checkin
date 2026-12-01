@@ -95,8 +95,8 @@ details.card[open] summary::after{content:"-"}
 
 <main>
   <header>
-    <h1>Rally Check-In <span id="appVer" style="font-size:.62em;font-weight:600;letter-spacing:.02em;opacity:.75">(V18)</span></h1>   <!-- V10 (112926): version shown on screen; change this and CACHE in sw.js together. V11: smaller -->
-    <div class="counts" aria-live="polite"><span>Arrived <b id="cArr">0</b></span><span>Parked <b id="cPark">0</b></span><span>Expected <b id="cExp">0</b></span></div>
+    <h1>Rally Check-In <span id="appVer" style="font-size:.62em;font-weight:600;letter-spacing:.02em;opacity:.75">(V19)</span></h1>   <!-- V10 (112926): version shown on screen; change this and CACHE in sw.js together. V11: smaller -->
+    <div class="counts" aria-live="polite"><span>Arrived <b id="cArr">0</b></span><span>Parked <b id="cPark">0</b></span><span>Registered <b id="cReg">0</b></span><span>Expected <b id="cExp">0</b></span></div>
   </header>
 
   <div id="saveWarn" class="msg bad" hidden>This browser cannot save on this tablet. Entries will be lost when the page closes. Export often.</div>
@@ -10255,6 +10255,7 @@ const ATTENDING = {A:1, TOC:1, V:1, AW:1};   // accepted into the rally: A = Acc
 // V14 (112926): no check-in buttons until a role is chosen (red Role box); Parking arrival line reads "Recorded at Frontgate"
 // V15 (112926): file names without the V before the date ("Frontgate 010227 1103.csv") also give a clean tablet name
 // V16 (112926): at start-up, a list already on the tablet (loaded before roles existed) sets the role and tablet name from its file name
+// V19 (120126): loading a newer Step 6 list clears this tablet's check-ins recorded before that list was made (one confirm first - they should already be in the list from the nightly Merge); new Registered count = owners with a Registration Entered Site# in the list
 // V18 (113026): Frontgate can edit Special Instructions and Pre-assigned Site (buttons under Done); Special Instructions shown in a large yellow/black box; edits exported -> Merge V13 writes them to Registration Data cols 86/87
 // V17 (113026): reads Step 6 V13 list names ("<Name> CheckIns V<yyyymmdd> <hhmm>.csv"); export named the same way; Parking Leader tablets record the time they first saved the owner's site (Parking Arrival Date/Time columns -> Github Parking Arrival in Registration Data)
 const STATUS_TEXT = {W:"Waitlisted", C:"Cancelled", Z:"Zero Pay (not paid)"};   // not accepted: shown as a warning at the gate
@@ -10271,7 +10272,7 @@ function jget(k,d){ try{ const v = sget(k); return v ? JSON.parse(v) : d; }catch
 // ---------- owner list ----------
 let OWNERS = [], BYCLUB = {}, LABEL = "";
 function rowToOwner(r){
-  return {club:r[0], status:(r[1]||"").toUpperCase(), m1:r[2], l1:r[3], m2:r[4], l2:r[5], paid:r[6]||"", ada:r[7]||"", special:r[8]||"", preSite:r[9]||"", team:r[10]||"", baseDate:r[11]||"", baseTime:r[12]||"", baseSite:r[13]||"", first:r[14]||"", dep:r[15]||""};
+  return {club:r[0], status:(r[1]||"").toUpperCase(), m1:r[2], l1:r[3], m2:r[4], l2:r[5], paid:r[6]||"", ada:r[7]||"", special:r[8]||"", preSite:r[9]||"", team:r[10]||"", baseDate:r[11]||"", baseTime:r[12]||"", baseSite:r[13]||"", first:r[14]||"", dep:r[15]||"", regSite:r[16]||""};
 }
 function setList(rows,label){
   OWNERS = rows.map(rowToOwner).sort((a,b)=> (a.l1+a.m1).localeCompare(b.l1+b.m1));
@@ -10470,9 +10471,9 @@ function doneMsg(nm){
 }
 function clearDone(){ const d = $("doneMsg"); if(d) d.hidden = true; }
 function counts(){
-  let exp=0, arr=0, park=0;
-  OWNERS.forEach(o=>{ if(!ATTENDING[o.status]) return; exp++; const e=eff(o); if(e.arrived) arr++; if(e.site) park++; });
-  $("cExp").textContent = exp; $("cArr").textContent = arr; $("cPark").textContent = park;
+  let exp=0, arr=0, park=0, reg=0;
+  OWNERS.forEach(o=>{ if(!ATTENDING[o.status]) return; exp++; const e=eff(o); if(e.arrived) arr++; if(e.site) park++; if(o.regSite) reg++; });
+  $("cExp").textContent = exp; $("cArr").textContent = arr; $("cPark").textContent = park; $("cReg").textContent = reg;
   $("exportN").textContent = OWNERS.filter(o=>eff(o).hasLocal).length;
 }
 function refresh(){ showRecord(); showResults(); counts(); }
@@ -10533,7 +10534,8 @@ function mapHeaders(hdr){
     arrDate: find(h=>h.includes("date")&&h.includes("arrived")),
     arrTime: find(h=>h.startsWith("arrival time")),
     site: find(h=>h==="site#"||h==="site #"),
-    dep: find(h=>h.includes("depart"))   // V7: Departure Date (owner has left the rally)
+    dep: find(h=>h.includes("depart")),   // V7: Departure Date (owner has left the rally)
+    regSite: find(h=>h.includes("registration")&&h.includes("site"))   // V19: Registration Entered Site#
   };
 }
 function importCSV(text, name, modified){
@@ -10548,7 +10550,7 @@ function importCSV(text, name, modified){
     const club = g(r,"club").replace(/\D/g,"");
     if(!club || !g(r,"m1l")){ skipped++; continue; }
     if(seen[club]){ dup++; continue; } seen[club]=1;
-    rows.push([club, g(r,"status"), g(r,"m1f"), g(r,"m1l"), g(r,"m2f"), g(r,"m2l"), g(r,"paid"), g(r,"ada"), g(r,"special"), g(r,"pre"), g(r,"team"), g(r,"arrDate"), g(r,"arrTime"), g(r,"site"), g(r,"first"), g(r,"dep")]);
+    rows.push([club, g(r,"status"), g(r,"m1f"), g(r,"m1l"), g(r,"m2f"), g(r,"m2l"), g(r,"paid"), g(r,"ada"), g(r,"special"), g(r,"pre"), g(r,"team"), g(r,"arrDate"), g(r,"arrTime"), g(r,"site"), g(r,"first"), g(r,"dep"), g(r,"regSite")]);
   }
   if(!rows.length) throw new Error("No usable owner rows were found.");
   const label = name + (modified ? ", "+new Date(modified).toLocaleString(undefined,{month:"numeric",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit"}) : "");
@@ -10564,6 +10566,16 @@ function listStamp(name){
   const m6 = String(name||"").replace(/\.csv$/i,"").match(/V?(\d{6})\s+(\d{4})$/i);
   if(m6){ const d = m6[1], t = m6[2]; return new Date(2000 + +d.slice(4,6), +d.slice(0,2)-1, +d.slice(2,4), +t.slice(0,2), +t.slice(2,4)); }
   return null;
+}
+// V19: check-ins recorded before a newer list was made are already in that list (nightly export -> Merge -> Step 6),
+// so they are cleared when it loads. An owner with ANY activity after the list was made is kept whole.
+function oldCheckins(name){
+  const st = listStamp(name); if(!st || isNaN(st)) return [];
+  return Object.keys(CHK).filter(club=>{
+    const l = CHK[club] || {};
+    const times = [l.arrivedAt, l.parkedAt, l.movedAt, l.spAt, l.preAt].filter(Boolean).map(t=>new Date(t));
+    return !times.some(t=> !isNaN(t) && t >= st);
+  });
 }
 function pruneEdits(name){
   const st = listStamp(name); if(!st || isNaN(st)) return;
@@ -10583,7 +10595,15 @@ $("file").addEventListener("change", ev=>{
   const rd = new FileReader();
   rd.onload = ()=>{
     try{
+      const old = oldCheckins(f.name);   // V19
+      if(old.length && !confirm(old.length+" check-in"+(old.length>1?"s":"")+" on this tablet "+(old.length>1?"are":"is")+" from before this list was made. "+
+          "They should already be in this list from last night's Merge, so they will be cleared.\n\n"+
+          "If this tablet was NOT exported last night, tap Cancel and Export first.")){
+        flash("loadMsg","List not loaded. Export this tablet's check-ins first, then load the list again.","bad");
+        ev.target.value = ""; return;
+      }
       const r = importCSV(String(rd.result), f.name, f.lastModified);
+      if(old.length){ old.forEach(club=>{ delete CHK[club]; }); saveChk(); refresh(); }
       pruneEdits(f.name);   // V18
       const rf = roleFromFile(f.name);   // V13
       if(rf.name){ $("tabletName").value = rf.name; sset("rc_tablet", rf.name); }
