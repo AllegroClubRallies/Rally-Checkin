@@ -96,7 +96,7 @@ details.card[open] summary::after{content:"-"}
 
 <main>
   <header>
-    <h1>Rally Check-In <span id="appVer" style="font-size:.62em;font-weight:600;letter-spacing:.02em;opacity:.75">(V22)</span></h1>   <!-- V10 (112926): version shown on screen; change this and CACHE in sw.js together. V11: smaller -->
+    <h1>Rally Check-In <span id="appVer" style="font-size:.62em;font-weight:600;letter-spacing:.02em;opacity:.75">(V23)</span></h1>   <!-- V10 (112926): version shown on screen; change this and CACHE in sw.js together. V11: smaller -->
     <div class="counts" aria-live="polite"><span>Arrived <b id="cArr">0</b></span><span>Parked <b id="cPark">0</b></span><span>Registered <b id="cReg">0</b></span><span>Expected <b id="cExp">0</b></span></div>
   </header>
 
@@ -10256,6 +10256,7 @@ const ATTENDING = {A:1, TOC:1, V:1, AW:1};   // accepted into the rally: A = Acc
 // V14 (112926): no check-in buttons until a role is chosen (red Role box); Parking arrival line reads "Recorded at Frontgate"
 // V15 (112926): file names without the V before the date ("Frontgate 010227 1103.csv") also give a clean tablet name
 // V16 (112926): at start-up, a list already on the tablet (loaded before roles existed) sets the role and tablet name from its file name
+// V23 (121026): counts - an owner with a site counts as Arrived (the Registration list has no arrival columns, so Registration showed Arrived 0); Expected = owners still to arrive (attending minus arrived)
 // V22 (120126): REGISTRATION role - a list named "Registration CheckIns V... .csv" makes this the Registration tablet: look the owner up by last name (no Scan button), see T-shirt sizes, type the site from the parking flier and Save (records site + date/time; warns if it differs from the parking site in the list). Export adds Registration Site#/Date/Time -> Merge V16 writes CJ/CM/CN. Parking Team header matched exactly.
 // V21 (120126): a scanned club # is removed from the address as soon as it is used, so pulling down to refresh (or reopening) no longer brings back the last scanned owner, and scanning the same owner twice in a row opens them both times; list date also read from names like "... V20261130 2215 (1).csv"
 // V20 (120126): loading a list clears the search box, the results and the last scanned club # in the address, so the screen starts empty
@@ -10519,8 +10520,8 @@ function doneMsg(nm){
 function clearDone(){ const d = $("doneMsg"); if(d) d.hidden = true; }
 function counts(){
   let exp=0, arr=0, park=0, reg=0;
-  OWNERS.forEach(o=>{ if(!ATTENDING[o.status]) return; exp++; const e=eff(o); if(e.arrived) arr++; if(e.site) park++; if(e.regSite) reg++; });
-  $("cExp").textContent = exp; $("cArr").textContent = arr; $("cPark").textContent = park; $("cReg").textContent = reg;
+  OWNERS.forEach(o=>{ if(!ATTENDING[o.status]) return; exp++; const e=eff(o); if(e.arrived || e.site) arr++; if(e.site) park++; if(e.regSite) reg++; });
+  $("cExp").textContent = exp - arr; $("cArr").textContent = arr; $("cPark").textContent = park; $("cReg").textContent = reg;   // V23: Expected = still to arrive
   $("exportN").textContent = OWNERS.filter(o=>eff(o).hasLocal).length;
 }
 function refresh(){ const sb = $("scanBtn"); if(sb) sb.hidden = (ROLE==="registration"); showRecord(); showResults(); counts(); }   // V22: no Scan button on the Registration tablet
