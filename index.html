@@ -60,6 +60,13 @@ button:disabled{opacity:.5;cursor:default}
 .msg{padding:12px 14px;border-radius:8px;background:var(--warn-bg);color:var(--warn);font-weight:600;line-height:1.4}
 .msg.bad{background:var(--bad-bg);color:var(--bad)}
 .shirts{width:100%;border-collapse:collapse;margin:10px 0;font-size:1.05rem}.shirts th,.shirts td{border:1px solid #bbb;padding:6px 8px;text-align:left}.shirts th{background:#eef3f8}.shirts td.sz{font-weight:800;font-size:1.25rem;text-align:center;width:22%}
+.preSite{background:#0b3d91;color:#fff;border:5px solid #111;border-radius:14px;padding:12px 18px 14px;margin:14px 0;text-align:center;box-shadow:0 4px 14px rgba(0,0,0,.25);animation:spPulse 1.2s ease-in-out 3}
+.preSite .psHead{font-size:1rem;font-weight:800;letter-spacing:.14em}
+.preSite .psNum{font-size:5rem;font-weight:900;line-height:1.05;letter-spacing:.04em}
+.preSite .psTag{font-size:1rem;margin-top:2px}
+.callout.both{margin:14px 0;box-shadow:0 4px 14px rgba(0,0,0,.25);border-radius:14px;animation:spPulse 1.2s ease-in-out 3}
+.callout.both .preSite{margin:0;border-radius:14px 14px 0 0;border-bottom:0;box-shadow:none;animation:none}
+.callout.both .special{margin:0;border-radius:0 0 14px 14px;box-shadow:none;animation:none}
 .special{background:#ffd60a;color:#111;border:5px solid #111;border-radius:14px;padding:16px 18px;margin:14px 0;box-shadow:0 4px 14px rgba(0,0,0,.25);animation:spPulse 1.2s ease-in-out 3}
 .special .spHead{font-size:.95rem;font-weight:800;letter-spacing:.12em;margin-bottom:6px}
 .special .spText{font-size:1.6rem;font-weight:800;line-height:1.25;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -96,7 +103,7 @@ details.card[open] summary::after{content:"-"}
 
 <main>
   <header>
-    <h1>Rally Check-In <span id="appVer" style="font-size:.62em;font-weight:600;letter-spacing:.02em;opacity:.75">(V23)</span></h1>   <!-- V10 (112926): version shown on screen; change this and CACHE in sw.js together. V11: smaller -->
+    <h1>Rally Check-In <span id="appVer" style="font-size:.62em;font-weight:600;letter-spacing:.02em;opacity:.75">(V24)</span></h1>   <!-- V10 (112926): version shown on screen; change this and CACHE in sw.js together. V11: smaller -->
     <div class="counts" aria-live="polite"><span>Arrived <b id="cArr">0</b></span><span>Parked <b id="cPark">0</b></span><span>Registered <b id="cReg">0</b></span><span>Expected <b id="cExp">0</b></span></div>
   </header>
 
@@ -10256,6 +10263,7 @@ const ATTENDING = {A:1, TOC:1, V:1, AW:1};   // accepted into the rally: A = Acc
 // V14 (112926): no check-in buttons until a role is chosen (red Role box); Parking arrival line reads "Recorded at Frontgate"
 // V15 (112926): file names without the V before the date ("Frontgate 010227 1103.csv") also give a clean tablet name
 // V16 (112926): at start-up, a list already on the tablet (loaded before roles existed) sets the role and tablet name from its file name
+// V24 (121326): owner screen (Frontgate / Parking) - the pre-assigned site shows in a big blue box; with special instructions too, both sit in one panel (blue site on top, yellow note below). The small Special instructions / Pre-assigned tags now show only in the search results.
 // V23 (121026): counts - an owner with a site counts as Arrived (the Registration list has no arrival columns, so Registration showed Arrived 0); Expected = owners still to arrive (attending minus arrived)
 // V22 (120126): REGISTRATION role - a list named "Registration CheckIns V... .csv" makes this the Registration tablet: look the owner up by last name (no Scan button), see T-shirt sizes, type the site from the parking flier and Save (records site + date/time; warns if it differs from the parking site in the list). Export adds Registration Site#/Date/Time -> Merge V16 writes CJ/CM/CN. Parking Team header matched exactly.
 // V21 (120126): a scanned club # is removed from the address as soon as it is used, so pulling down to refresh (or reopening) no longer brings back the last scanned owner, and scanning the same owner twice in a row opens them both times; list date also read from names like "... V20261130 2215 (1).csv"
@@ -10353,10 +10361,11 @@ function flagsRow(o){
   if(ROLE==="registration") return '<div class="flags"><span>First Time Attendee <b class="ans">'+esc(yn(o.first))+'</b></span></div>';   // V22: no ADA column in the Registration list
   return '<div class="flags"><span>Handicapped? <b class="ans">'+esc(yn(o.ada))+'</b></span><span>First Time Attendee <b class="ans">'+esc(yn(o.first))+'</b></span></div>';
 }
-function badges(o){
+function badges(o, inRecord){
   let h = "";
-  if(spOf(o)) h += '<span class="badge note">Special instructions</span>';
-  if(preOf(o)) h += '<span class="badge">Pre-assigned '+esc(preOf(o))+'</span>';
+  const big = inRecord && ROLE!=="registration";   // V24: the big panel shows these on the owner screen
+  if(spOf(o) && !big) h += '<span class="badge note">Special instructions</span>';
+  if(preOf(o) && !big) h += '<span class="badge">Pre-assigned '+esc(preOf(o))+'</span>';
   if(ROLE==="registration" && eff(o).regSite) h += '<span class="badge">Registered, site '+esc(eff(o).regSite)+'</span>';   // V22
   return h ? '<div class="badges">'+h+'</div>' : "";
 }
@@ -10444,10 +10453,15 @@ function showRecord(){
   const box = $("result");
   if(!current || !BYCLUB[current]){ box.hidden = true; return; }
   const o = BYCLUB[current], e = eff(o), q = $("q").value.trim(), canBack = q && !/^\d+$/.test(q);
-  let h = '<div class="who"><div class="club">Club # '+o.club+(o.paid?' &middot; '+esc(o.paid):'')+'</div><p class="names">'+esc(names(o))+'</p></div>'+flagsRow(o)+badges(o);
+  let h = '<div class="who"><div class="club">Club # '+o.club+(o.paid?' &middot; '+esc(o.paid):'')+'</div><p class="names">'+esc(names(o))+'</p></div>'+flagsRow(o)+badges(o, true);
   if(!ATTENDING[o.status]) h += '<div class="msg bad">Status is '+esc(STATUS_TEXT[o.status]||o.status||"unknown")+'. This owner may not be registered for the rally. Check with the Rally Admin before checking in.</div>';
-  { const sp = spOf(o), lc0 = CHK[o.club]||{};   // V18: large yellow box so the gate cannot miss it
-    if(sp && ROLE!=="registration") h += '<div class="special"><div class="spHead">&#9888; SPECIAL INSTRUCTIONS</div><div class="spText">'+esc(sp)+'</div>'+(lc0.spAt?'<div class="spTag">Edited at Frontgate</div>':'')+'</div>'; }
+  { const sp = spOf(o), pre = preOf(o), lc0 = CHK[o.club]||{};   // V24: big blue site box + yellow note box
+    if(ROLE!=="registration" && (sp || pre)){
+      h += '<div class="callout'+(sp&&pre?' both':'')+'">';
+      if(pre) h += '<div class="preSite"><div class="psHead">PRE-ASSIGNED SITE</div><div class="psNum">'+esc(pre)+'</div><div class="psTag">Take the owner to site '+esc(pre)+(lc0.preAt?' &middot; changed at Frontgate':'')+'</div></div>';
+      if(sp) h += '<div class="special"><div class="spHead">&#9888; SPECIAL INSTRUCTIONS</div><div class="spText">'+esc(sp)+'</div>'+(lc0.spAt?'<div class="spTag">Edited at Frontgate</div>':'')+'</div>';
+      h += '</div>';
+    } }
   if(ROLE==="registration"){ box.innerHTML = h + regView(o, e); box.hidden = false; wireReg(o, e); return; }   // V22
   h += '<p class="prompt">Check the name above against the label in the coach window, or ask the owner.</p>';
   const arrTxt = e.arrivedAt ? fmtDate(new Date(e.arrivedAt))+' at '+fmtTime(new Date(e.arrivedAt)) : (e.arrivedText || (ROLE==="parking" ? "Recorded at Frontgate" : "Not arrived yet"));
