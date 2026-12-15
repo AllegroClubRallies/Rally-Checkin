@@ -103,7 +103,7 @@ details.card[open] summary::after{content:"-"}
 
 <main>
   <header>
-    <h1>Rally Check-In <span id="appVer" style="font-size:.62em;font-weight:600;letter-spacing:.02em;opacity:.75">(V24)</span></h1>   <!-- V10 (112926): version shown on screen; change this and CACHE in sw.js together. V11: smaller -->
+    <h1>Rally Check-In <span id="appVer" style="font-size:.62em;font-weight:600;letter-spacing:.02em;opacity:.75">(V25)</span></h1>   <!-- V10 (112926): version shown on screen; change this and CACHE in sw.js together. V11: smaller -->
     <div class="counts" aria-live="polite"><span>Arrived <b id="cArr">0</b></span><span>Parked <b id="cPark">0</b></span><span>Registered <b id="cReg">0</b></span><span>Expected <b id="cExp">0</b></span></div>
   </header>
 
@@ -10263,6 +10263,7 @@ const ATTENDING = {A:1, TOC:1, V:1, AW:1};   // accepted into the rally: A = Acc
 // V14 (112926): no check-in buttons until a role is chosen (red Role box); Parking arrival line reads "Recorded at Frontgate"
 // V15 (112926): file names without the V before the date ("Frontgate 010227 1103.csv") also give a clean tablet name
 // V16 (112926): at start-up, a list already on the tablet (loaded before roles existed) sets the role and tablet name from its file name
+// V25 (121526): Registration tablet - warns before saving a site another owner already has (parked as of last night or parked/registered on this tablet), with Re-enter / Save anyway; a site saved on this tablet can be corrected with "Correct site"
 // V24 (121326): owner screen (Frontgate / Parking) - the pre-assigned site shows in a big blue box; with special instructions too, both sit in one panel (blue site on top, yellow note below). The small Special instructions / Pre-assigned tags now show only in the search results.
 // V23 (121026): counts - an owner with a site counts as Arrived (the Registration list has no arrival columns, so Registration showed Arrived 0); Expected = owners still to arrive (attending minus arrived)
 // V22 (120126): REGISTRATION role - a list named "Registration CheckIns V... .csv" makes this the Registration tablet: look the owner up by last name (no Scan button), see T-shirt sizes, type the site from the parking flier and Save (records site + date/time; warns if it differs from the parking site in the list). Export adds Registration Site#/Date/Time -> Merge V16 writes CJ/CM/CN. Parking Team header matched exactly.
@@ -10422,6 +10423,7 @@ function regView(o, e){
   if(e.regSite){
     const when = e.regAt ? fmtDate(new Date(e.regAt))+' at '+fmtTime(new Date(e.regAt)) : (e.regText||"");
     h += '<div class="msg ok"><b>Registered &mdash; site '+esc(e.regSite)+'</b>'+(when?'<br>'+esc(when):'')+'</div>';
+    if(e.regAt) h += '<div class="row"><button class="ghost" id="regFix" type="button">Correct site</button></div>';   // V25
   } else {
     if(e.site) h += '<div class="msg">Parking team\'s site (as of last night): <b>'+esc(e.site)+'</b></div>';
     h += '<form class="row" id="regForm"><input id="regNum" type="text" inputmode="numeric" placeholder="Site # from the flier" autocomplete="off" aria-label="Registration site number"><button type="submit">Save &mdash; registered</button></form>';
@@ -10431,14 +10433,23 @@ function regView(o, e){
 }
 function wireReg(o, e){
   $("back").onclick = ()=>{ const nm = names(o); current = null; $("q").value = ""; doneMsg(nm); refresh(); };
+  const fx = $("regFix");   // V25: undo this tablet's registration so the site can be typed again
+  if(fx) fx.onclick = ()=>{ setChk(o.club, {regSite:null, regAt:null}); };
   const f = $("regForm"); if(!f) return;
   const save = v=> setChk(o.club, {regSite:v, regAt:nowStamp(), tablet:$("tabletName").value.trim()||"Registration"});
   f.onsubmit = ev=>{
     ev.preventDefault(); const v = $("regNum").value.trim(); if(!v) return;
-    if(e.site && siteKey(e.site)!==siteKey(v)){
+    // V25: every reason to stop and check, in one warning
+    const why = [], k = siteKey(v);
+    if(e.site && siteKey(e.site)!==k) why.push('Site '+esc(v)+' does not match the parking team\'s site '+esc(e.site)+' for this owner.');
+    const pk = siteHolder(v, o.club);
+    if(pk) why.push('Site '+esc(v)+' is already parked for <b>'+esc(names(pk))+'</b> (Club # '+esc(pk.club)+').');
+    const rg = OWNERS.find(x=> x.club!==o.club && !x.dep && x!==pk && siteKey(eff(x).regSite)===k);
+    if(rg) why.push('Site '+esc(v)+' is already registered to <b>'+esc(names(rg))+'</b> (Club # '+esc(rg.club)+').');
+    if(why.length){
       let w = $("siteWarn"); if(w) w.remove();
       w = document.createElement("div"); w.id = "siteWarn"; w.className = "msg bad";
-      w.innerHTML = '<b>Site '+esc(v)+' does not match the parking team\'s site '+esc(e.site)+'.</b><br>Check the flier with the owner.'+
+      w.innerHTML = '<b>'+why.join('<br>')+'</b><br>Check the flier with the owner.'+
         '<div class="row" style="margin-top:10px"><button type="button" class="ghost" id="swOther">Re-enter</button><button type="button" id="swSave">Save '+esc(v)+' anyway</button></div>';
       $("result").appendChild(w); w.scrollIntoView({block:"nearest"});
       $("swOther").onclick = ()=>{ w.remove(); $("regNum").value=""; $("regNum").focus(); };
